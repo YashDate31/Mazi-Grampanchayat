@@ -149,14 +149,14 @@ class DashboardView(QWidget):
         d_hdr.addStretch(1)
         d_hdr.addWidget(d_pill)
         donut_lay.addLayout(d_hdr)
-        self.donut_chart = DonutChartWidget(205)
+        self.donut_chart = DonutChartWidget(185)
         donut_lay.addWidget(self.donut_chart)
         mid_row.addWidget(donut_card, 3)
 
         bar_card = QFrame()
         bar_card.setObjectName("Card")
         bar_lay = QVBoxLayout(bar_card)
-        bar_lay.setContentsMargins(16, 14, 16, 14)
+        bar_lay.setContentsMargins(16, 12, 16, 12)
         b_hdr = QHBoxLayout()
         self.bar_title = QLabel("Scheme Applications")
         self.bar_title.setObjectName("SectionTitle")
@@ -167,7 +167,7 @@ class DashboardView(QWidget):
         b_hdr.addStretch(1)
         b_hdr.addWidget(b_pill)
         bar_lay.addLayout(b_hdr)
-        self.bar_chart = BarChartWidget(210)
+        self.bar_chart = BarChartWidget(185)
         bar_lay.addWidget(self.bar_chart)
         mid_row.addWidget(bar_card, 4)
 
@@ -225,7 +225,7 @@ class DashboardView(QWidget):
             mini_row.addWidget(box, 1)
         f_lay.addLayout(mini_row)
 
-        self.fin_chart = FinanceTrendChartWidget(148)
+        self.fin_chart = FinanceTrendChartWidget(130)
         f_lay.addWidget(self.fin_chart)
         bot_row.addWidget(fin_card, 4)
 
@@ -279,14 +279,15 @@ class DashboardView(QWidget):
     @staticmethod
     def _make_mini_fin_card(title: str, fg: str, bg: str) -> tuple[QFrame, QLabel]:
         box = QFrame()
-        box.setStyleSheet(f"background-color: {bg}; border: 1px solid #E2E8F0; border-radius: 8px;")
+        box.setObjectName("MiniFinCard")
+        box.setStyleSheet(f"QFrame#MiniFinCard {{ background-color: {bg}; border: 1px solid #E2E8F0; border-radius: 8px; }}")
         lay = QVBoxLayout(box)
         lay.setContentsMargins(10, 7, 10, 7)
         lay.setSpacing(2)
         t = QLabel(title)
-        t.setStyleSheet("font-size: 10px; color: #475569; font-weight: 600;")
+        t.setStyleSheet("font-size: 10px; color: #475569; font-weight: 600; border: none; background: transparent;")
         v = QLabel("₹0")
-        v.setStyleSheet(f"font-size: 13.5px; color: {fg}; font-weight: 700;")
+        v.setStyleSheet(f"font-size: 13.5px; color: {fg}; font-weight: 700; border: none; background: transparent;")
         lay.addWidget(t)
         lay.addWidget(v)
         return box, v

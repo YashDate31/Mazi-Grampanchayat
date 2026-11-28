@@ -96,9 +96,16 @@ class BarChartWidget(QWidget):
 
     def plot(self, scheme_items: list[dict[str, Any]]) -> None:
         self._bars = []
+        alias = {
+            "PM Awas Yojana": "PM Awas",
+            "PM Kisan Samman Nidhi": "PM Kisan",
+            "Kusum Solar Pump Yojana": "Kusum",
+            "Jal Jeevan Mission": "Jal Jeevan",
+            "MahaDBT Post-Matric Scholarship": "Scholarship",
+        }
         for s in scheme_items[:5]:
             raw = s["name_en"].split("(")[0].strip()
-            short = raw.replace("Pradhan Mantri ", "PM ").replace("MahaDBT ", "")[:11]
+            short = alias.get(raw, raw[:10])
             applied = int(s.get("applications_count", 0))
             approved = int(round(applied * 0.68))
             self._bars.append((short, applied, approved))

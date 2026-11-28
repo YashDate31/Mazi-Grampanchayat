@@ -37,8 +37,8 @@ class TopBarWidget(QWidget):
         self.search_input = QLineEdit()
         self.search_input.setObjectName("GlobalSearch")
         self.search_input.setPlaceholderText(self.translator.tr("search_placeholder"))
-        self.search_input.setMinimumWidth(340)
-        self.search_input.setMaximumWidth(520)
+        self.search_input.setMinimumWidth(420)
+        self.search_input.setMaximumWidth(640)
         self.search_input.returnPressed.connect(lambda: self.search_submitted.emit(self.search_input.text()))
         layout.addWidget(self.search_input, 1)
 
