@@ -1,0 +1,187 @@
+"""Comprehensive verification tests for all 12 Mazi Grampanchayat Admin modules."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication
+
+from app.config import AppSettings
+from app.db.repositories.analytics_repo import AnalyticsRepository
+from app.db.repositories.complaint_repo import ComplaintRepository
+from app.db.repositories.notice_repo import NoticeRepository
+from app.db.repositories.scaffold_repos import ScaffoldRepositories
+from app.db.repositories.scheme_repo import SchemeRepository
+from app.db.repositories.work_repo import WorkRepository
+from app.db.seed_data import seed_if_empty
+from app.db.sqlite_manager import SQLiteManager
+from app.db.supabase_client import SupabaseGateway
+from app.db.sync_engine import SyncEngine
+from app.i18n.translator import Translator
+from app.services.ai.gemini_service import GeminiAIService
+from app.services.auth_service import AuthService
+from app.services.pdf_service import PDFReportService
+from app.services.sms.sms_service import SMSService
+from app.ui.login_dialog import LoginDialog
+from app.ui.main_window import MainWindow
+
+
+def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
+    db_file = tmp_path / "test_gp.db"
+    settings = AppSettings(local_db_path=db_file, gemini_api_key="", supabase_url="", supabase_anon_key="")
+    db = SQLiteManager(db_file)
+    seed_if_empty(db)
+
+    comp_repo = ComplaintRepository(db)
+    work_repo = WorkRepository(db)
+    scheme_repo = SchemeRepository(db)
+    notice_repo = NoticeRepository(db)
+    analytics_repo = AnalyticsRepository(db)
+    scaffold_repo = ScaffoldRepositories(db)
+    cloud = SupabaseGateway(settings)
+    sync_engine = SyncEngine(db, cloud)
+    ai = GeminiAIService(settings, comp_repo, analytics_repo, cloud)
+    sms = SMSService(settings, scaffold_repo)
+    pdf = PDFReportService()
+
+    # 1. Seed & Village Profile
+    assert len(comp_repo.list_all()) == 7
+    assert scaffold_repo.get_village_profile()["village_name_en"] == "Awasari Khurd"
+
+    # 2. Complaints: AI Triage, Duplicate Check, Create, Update, Delete
+    triage = ai.triage_complaint("Ward 3 madhe street light band aahe 3 divas pasun")
+    assert triage.category == "Street Light"
+    dups = ai.detect_duplicates("street light band near temple", ward=3)
+    assert dups.has_potential_duplicate is True
+
+    created = comp_repo.create({
+        "citizen_name": "Test Villager",
+        "citizen_phone": "+91 9999988888",
+        "citizen_preferred_lang": "mr",
+        "ward": 3,
+        "location_text": "Near School",
+        "category": triage.category,
+        "title": "Test light off",
+        "description": "Street light off",
+        "assigned_department": triage.assigned_department,
+        "priority": triage.priority,
+        "sla_days": triage.suggested_sla_days,
+    })
+    comp_repo.update_status_or_assignment(created["id"], "In Progress", "Electricity Dept.", "High", "Team sent", "Suresh Patil")
+    assert comp_repo.get_by_id(created["id"])["status"] == "In Progress"
+    comp_repo.delete(created["id"])
+    assert comp_repo.get_by_id(created["id"]) is None
+
+    # 3. Works & Schemes CRUD
+    new_w = work_repo.create({
+        "title_en": "Solar Lamp Ward 6",
+        "location_text": "Ward 6 Chowk",
+        "ward": 6,
+        "department": "Electricity Dept.",
+        "estimated_cost": 250000,
+        "start_date": "2026-10-01",
+        "expected_end_date": "2026-12-01",
+        "progress_percent": 20,
+        "status": "In Progress",
+    })
+    work_repo.update_work(new_w["id"], {"progress_percent": 100, "status": "Completed", "amount_spent": 240000, "contractor_name": "Test", "photo_urls": []})
+    assert work_repo.list_all(search="Solar Lamp")[0]["status"] == "Completed"
+
+    sch = scheme_repo.list_all()[0]
+    scheme_repo.update_scheme(sch["id"], {
+        "name_en": sch["name_en"],
+        "name_mr": sch["name_mr"],
+        "category": sch["category"],
+        "department": sch["department"],
+        "benefit_amount_text": sch["benefit_amount_text"],
+        "eligibility_en": sch["eligibility_en"],
+        "eligibility_mr": sch["eligibility_mr"],
+        "required_documents_en": sch["required_documents_en"],
+    })
+
+    # 4. Notices + AI Drafter + SMS
+    draft = ai.draft_marathi_notice("water off tomorrow 8 to 12 ward 3 pipe repair", "Water Supply")
+    assert len(draft.sms_text_mr) <= 160
+    notice = notice_repo.create({
+        "title_en": draft.title_en,
+        "title_mr": draft.title_mr,
+        "body_en": draft.body_en,
+        "body_mr": draft.body_mr,
+        "sms_text_mr": draft.sms_text_mr,
+        "category": "Water Supply",
+        "target_audience": "Ward 3",
+        "channel": "Both",
+    })
+    assert notice["status"] == "Sent"
+
+    # 5. Certificates, Finance, Waste, Gram Sabha, Users CRUD
+    cert = scaffold_repo.create_certificate({
+        "applicant_name": "Kiran More",
+        "applicant_phone": "+91 9811122233",
+        "ward": 2,
+        "certificate_type": "Residence Certificate",
+        "docs": ["Ration Card Copy"],
+    })
+    scaffold_repo.update_certificate_status(cert["id"], "Approved")
+    sms_res = sms.notify_certificate_updated(cert["applicant_phone"], cert["application_no"], cert["certificate_type"], "Approved", cert["id"])
+    assert sms_res.success is True
+
+    tx = scaffold_repo.create_finance_tx({
+        "tx_type": "expense",
+        "category": "Water Supply",
+        "title": "Pump Valve Replacement",
+        "amount": 18000,
+        "tx_date": "2026-10-12",
+    })
+    assert tx["amount"] == 18000
+
+    waste = scaffold_repo.create_waste_schedule({
+        "ward": 6,
+        "area_name": "College Road",
+        "collection_time": "8:00 AM - 9:30 AM",
+        "assigned_worker": "Vijay",
+        "vehicle_number": "MH-14-GP-105",
+    })
+    scaffold_repo.toggle_waste_status(waste["id"], "Completed")
+
+    sabha = scaffold_repo.create_gram_sabha({
+        "title_en": "Special Water Review Sabha",
+        "meeting_date": "2026-11-15 11:00",
+        "agenda": ["Water tank repair", "Solar pumps"],
+    })
+    scaffold_repo.complete_gram_sabha(sabha["id"], 110, "Approved tank repair.")
+
+    usr = scaffold_repo.create_user({"full_name": "Mohan Kulkarni", "phone": "+91 9700000001", "role": "staff", "department": "Road Dept.", "ward": 1})
+    scaffold_repo.toggle_user_active(usr["id"])
+
+    # 6. Copilot & Monthly Brief PDF
+    cop = ai.ask_copilot("Which ward has most pending complaints?", lang="en")
+    assert cop.answer_text
+    snap = analytics_repo.dashboard_snapshot()
+    brief = ai.generate_monthly_brief(snap).model_dump()
+    out_pdf = pdf.export_monthly_brief("Awasari Khurd", brief, snap, output_path=tmp_path / "brief.pdf")
+    assert out_pdf.exists() and out_pdf.stat().st_size > 1000
+
+    # 7. UI Shell, LoginDialog & All 12 Views + Sidebar Toggle + Language Toggle
+    qt_app = QApplication.instance() or QApplication([])
+    auth = AuthService(cloud)
+    login = LoginDialog(auth)
+    assert login.role_combo.count() >= 4
+    login.close()
+
+    translator = Translator("en")
+    session = auth.login_offline_demo("Sarpanch (Suresh Patil)")
+    win = MainWindow(settings, db, sync_engine, translator, session, ai, sms, pdf)
+    assert len(win.views) == 12
+    for tab_key in win.views:
+        win._on_nav(tab_key)
+    win.topbar.sidebar_toggled.emit()
+    win.topbar.sidebar_toggled.emit()
+    translator.set_language("mr")
+    translator.set_language("en")
+    win.close()
+    qt_app.processEvents()
+    db.close()

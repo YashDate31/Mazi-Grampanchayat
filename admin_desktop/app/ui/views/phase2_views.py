@@ -1,0 +1,804 @@
+"""Phase 2-3 Complete Modules: Certificates, Finance (with Charts), Waste, Gram Sabha & Users."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Callable
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QTabBar,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.db.repositories.scaffold_repos import ScaffoldRepositories
+from app.services.sms.sms_service import SMSService
+from app.ui.components.charts import CategoryExpenseDonutWidget, FinanceTrendChartWidget
+from app.ui.components.kpi_card import KpiCard
+from app.ui.components.status_badge import badge_cell
+
+
+def _crumb_and_header(crumb_text: str, title: str, subtitle: str, btn_text: str | None = None, btn_cb=None) -> tuple[QVBoxLayout, QPushButton | None]:
+    wrap = QVBoxLayout()
+    wrap.setSpacing(6)
+    crumb = QLabel(crumb_text)
+    crumb.setObjectName("Breadcrumb")
+    wrap.addWidget(crumb)
+
+    hdr = QHBoxLayout()
+    col = QVBoxLayout()
+    t = QLabel(title)
+    t.setObjectName("PageTitle")
+    s = QLabel(subtitle)
+    s.setObjectName("PageSubtitle")
+    col.addWidget(t)
+    col.addWidget(s)
+    hdr.addLayout(col, 1)
+
+    btn = None
+    if btn_text and btn_cb:
+        btn = QPushButton(btn_text)
+        btn.setObjectName("PrimaryBtn")
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.clicked.connect(btn_cb)
+        hdr.addWidget(btn)
+    wrap.addLayout(hdr)
+    return wrap, btn
+
+
+# ============================================================================
+# 1. CERTIFICATE MANAGEMENT
+# ============================================================================
+class NewCertificateDialog(QDialog):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("New Certificate Application")
+        self.setMinimumWidth(440)
+        root = QVBoxLayout(self)
+        form = QFormLayout()
+        self.name = QLineEdit()
+        self.phone = QLineEdit()
+        self.phone.setPlaceholderText("+91 9876543210")
+        self.ward = QSpinBox()
+        self.ward.setRange(1, 10)
+        self.ctype = QComboBox()
+        self.ctype.addItems([
+            "Birth Certificate", "Death Certificate", "Domicile Certificate",
+            "Income Certificate", "Residence Certificate", "Marriage Certificate",
+        ])
+        self.docs = QLineEdit("Aadhaar Copy, Residence Proof")
+        self.remarks = QLineEdit()
+
+        form.addRow("Applicant Name *:", self.name)
+        form.addRow("Phone *:", self.phone)
+        form.addRow("Ward:", self.ward)
+        form.addRow("Certificate Type:", self.ctype)
+        form.addRow("Verified Docs (Text):", self.docs)
+        form.addRow("Remarks:", self.remarks)
+        root.addLayout(form)
+
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        c = QPushButton("Cancel")
+        c.setObjectName("SecondaryBtn")
+        c.clicked.connect(self.reject)
+        s = QPushButton("Submit Application")
+        s.setObjectName("PrimaryBtn")
+        s.clicked.connect(self._save)
+        btns.addWidget(c)
+        btns.addWidget(s)
+        root.addLayout(btns)
+
+    def _save(self) -> None:
+        if not self.name.text().strip() or not self.phone.text().strip():
+            QMessageBox.warning(self, "Required", "Applicant name and phone are required.")
+            return
+        self.accept()
+
+    def get_data(self) -> dict[str, Any]:
+        return {
+            "applicant_name": self.name.text().strip(),
+            "applicant_phone": self.phone.text().strip(),
+            "ward": self.ward.value(),
+            "certificate_type": self.ctype.currentText(),
+            "docs": [d.strip() for d in self.docs.text().split(",") if d.strip()],
+            "remarks": self.remarks.text().strip() or "Submitted at Panchayat counter",
+        }
+
+
+class CertificatesView(QWidget):
+    def __init__(
+        self,
+        repo: ScaffoldRepositories,
+        sms_service: SMSService,
+        notify_cb: Callable[[str, str], None],
+        on_data_changed: Callable[[], None],
+    ) -> None:
+        super().__init__()
+        self.repo = repo
+        self.sms_service = sms_service
+        self.notify_cb = notify_cb
+        self.on_data_changed = on_data_changed
+        self._status_filter = "All"
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 14, 20, 14)
+        root.setSpacing(12)
+        hdr_lay, _ = _crumb_and_header(
+            "🏠 Dashboard  ›  Certificate Applications",
+            "Certificate Management",
+            "Process Birth, Death, Domicile, Income & Residence applications (Plain-text checklists only)",
+            "+ New Application",
+            self._new_app,
+        )
+        root.addLayout(hdr_lay)
+
+        kpi_row = QHBoxLayout()
+        self.kpi_all = KpiCard("Total Applications", "0", "", "#475569", "📄")
+        self.kpi_pend = KpiCard("Pending", "0", "", "#D97706", "⏳")
+        self.kpi_app = KpiCard("Approved", "0", "", "#16A34A", "✅")
+        self.kpi_rej = KpiCard("Rejected", "0", "", "#DC2626", "✖️")
+        for c in (self.kpi_all, self.kpi_pend, self.kpi_app, self.kpi_rej):
+            kpi_row.addWidget(c, 1)
+        root.addLayout(kpi_row)
+
+        bar = QHBoxLayout()
+        self.tabs = QTabBar()
+        for t in ("All", "Pending", "Under Review", "Approved", "Rejected"):
+            self.tabs.addTab(t)
+        self.tabs.currentChanged.connect(self._on_tab)
+        self.search_in = QLineEdit()
+        self.search_in.setPlaceholderText("Search application ID, applicant, certificate type...")
+        self.search_in.setMaximumWidth(320)
+        self.search_in.textChanged.connect(self.refresh)
+        bar.addWidget(self.tabs)
+        bar.addStretch(1)
+        bar.addWidget(self.search_in)
+        root.addLayout(bar)
+
+        self.table = QTableWidget(0, 7)
+        self.table.setShowGrid(False)
+        self.table.setHorizontalHeaderLabels([
+            "Application ID", "Applicant", "Certificate Type", "Checklist", "Applied Date", "Status", "Actions"
+        ])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(5, 124)
+        self.table.setColumnWidth(6, 170)
+        root.addWidget(self.table, 1)
+        self.refresh()
+
+    def _on_tab(self, idx: int) -> None:
+        self._status_filter = ("All", "Pending", "Under Review", "Approved", "Rejected")[idx]
+        self.refresh()
+
+    def refresh(self) -> None:
+        all_rows = self.repo.list_certificates()
+        self.kpi_all.update_data("Total Applications", str(len(all_rows)), "All records")
+        self.kpi_pend.update_data("Pending", str(sum(1 for r in all_rows if r["status"] in ("Pending", "Under Review"))), "Needs review")
+        self.kpi_app.update_data("Approved", str(sum(1 for r in all_rows if r["status"] == "Approved")), "Issued")
+        self.kpi_rej.update_data("Rejected", str(sum(1 for r in all_rows if r["status"] == "Rejected")), "Closed")
+
+        rows = self.repo.list_certificates(self.search_in.text(), self._status_filter)
+        self.table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            self.table.setRowHeight(i, 56)
+            self.table.setItem(i, 0, QTableWidgetItem(r["application_no"]))
+            self.table.setItem(i, 1, QTableWidgetItem(f"{r['applicant_name']} (W{r.get('ward', '-')})\n{r['applicant_phone']}"))
+            self.table.setItem(i, 2, QTableWidgetItem(r["certificate_type"]))
+            self.table.setItem(i, 3, QTableWidgetItem(", ".join(r["docs"])))
+            self.table.setItem(i, 4, QTableWidgetItem(r["applied_at"][:10]))
+            self.table.setCellWidget(i, 5, badge_cell(r["status"]))
+
+            wrap = QWidget()
+            wl = QHBoxLayout(wrap)
+            wl.setContentsMargins(4, 4, 4, 4)
+            wl.setSpacing(6)
+            app_btn = QPushButton("Approve")
+            app_btn.setObjectName("PrimaryBtn")
+            app_btn.setEnabled(r["status"] != "Approved")
+            app_btn.clicked.connect(lambda _=False, cid=r["id"]: self._set_status(cid, "Approved"))
+            rej_btn = QPushButton("Reject")
+            rej_btn.setObjectName("SecondaryBtn")
+            rej_btn.setEnabled(r["status"] not in ("Approved", "Rejected"))
+            rej_btn.clicked.connect(lambda _=False, cid=r["id"]: self._set_status(cid, "Rejected"))
+            wl.addWidget(app_btn)
+            wl.addWidget(rej_btn)
+            self.table.setCellWidget(i, 6, wrap)
+
+    def _new_app(self) -> None:
+        dlg = NewCertificateDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            created = self.repo.create_certificate(dlg.get_data())
+            self.refresh()
+            self.on_data_changed()
+            self.notify_cb(f"Certificate application {created['application_no']} registered.", "success")
+
+    def _set_status(self, cert_id: str, status: str) -> None:
+        row = self.repo.update_certificate_status(cert_id, status)
+        if row:
+            self.sms_service.notify_certificate_updated(
+                row["applicant_phone"], row["application_no"], row["certificate_type"], status, cert_id
+            )
+            self.refresh()
+            self.on_data_changed()
+            self.notify_cb(f"{row['application_no']} marked {status} & SMS queued.", "success")
+
+
+# ============================================================================
+# 2. FINANCIAL MANAGEMENT
+# ============================================================================
+class NewFinanceTxDialog(QDialog):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Record Income / Expense Entry")
+        self.setMinimumWidth(430)
+        root = QVBoxLayout(self)
+        form = QFormLayout()
+        self.tx_type = QComboBox()
+        self.tx_type.addItem("Income (Funds Received)", "income")
+        self.tx_type.addItem("Expense (Voucher Payment)", "expense")
+        self.cat = QComboBox()
+        self.cat.addItems([
+            "15th Finance Commission", "State Grant & Local Tax",
+            "Road & Infrastructure", "Water Supply", "Sanitation", "Education", "Health", "Others",
+        ])
+        self.title = QLineEdit()
+        self.amount = QDoubleSpinBox()
+        self.amount.setRange(100, 100000000)
+        self.amount.setValue(50000)
+        self.amount.setSingleStep(10000)
+        self.ref = QLineEdit()
+        self.ref.setPlaceholderText("e.g. VOUCH-125")
+
+        form.addRow("Type:", self.tx_type)
+        form.addRow("Category:", self.cat)
+        form.addRow("Description *:", self.title)
+        form.addRow("Amount (₹):", self.amount)
+        form.addRow("Reference / Voucher:", self.ref)
+        root.addLayout(form)
+
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        c = QPushButton("Cancel")
+        c.setObjectName("SecondaryBtn")
+        c.clicked.connect(self.reject)
+        s = QPushButton("Save Entry")
+        s.setObjectName("PrimaryBtn")
+        s.clicked.connect(self._save)
+        btns.addWidget(c)
+        btns.addWidget(s)
+        root.addLayout(btns)
+
+    def _save(self) -> None:
+        if not self.title.text().strip():
+            QMessageBox.warning(self, "Required", "Description is required.")
+            return
+        self.accept()
+
+    def get_data(self) -> dict[str, Any]:
+        return {
+            "tx_type": self.tx_type.currentData(),
+            "category": self.cat.currentText(),
+            "title": self.title.text().strip(),
+            "amount": self.amount.value(),
+            "tx_date": datetime.now().strftime("%Y-%m-%d"),
+            "reference_no": self.ref.text().strip() or f"TX-{datetime.now().strftime('%H%M%S')}",
+        }
+
+
+class FinanceView(QWidget):
+    def __init__(self, repo: ScaffoldRepositories, notify_cb: Callable[[str, str], None], on_data_changed: Callable[[], None]) -> None:
+        super().__init__()
+        self.repo = repo
+        self.notify_cb = notify_cb
+        self.on_data_changed = on_data_changed
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 14, 20, 14)
+        root.setSpacing(12)
+        hdr_lay, _ = _crumb_and_header(
+            "🏠 Dashboard  ›  Financial Management",
+            "Financial Overview & Transparency Ledger",
+            "Track funds, expenses, and budget allocation (published to Villager Transparency Board)",
+            "+ Add Transaction",
+            self._add_tx,
+        )
+        root.addLayout(hdr_lay)
+
+        kpi_row = QHBoxLayout()
+        self.kpi_rec = KpiCard("Total Funds Received", "₹0", "", "#16A34A", "₹")
+        self.kpi_exp = KpiCard("Total Expenses", "₹0", "", "#DC2626", "📤")
+        self.kpi_bal = KpiCard("Available Balance", "₹0", "", "#2563EB", "🏦")
+        for c in (self.kpi_rec, self.kpi_exp, self.kpi_bal):
+            kpi_row.addWidget(c, 1)
+        root.addLayout(kpi_row)
+
+        charts_row = QHBoxLayout()
+        charts_row.setSpacing(12)
+        c1 = QFrame()
+        c1.setObjectName("Card")
+        c1_l = QVBoxLayout(c1)
+        c1_l.addWidget(QLabel("<b>Fund Utilisation Trend</b>"))
+        self.trend_chart = FinanceTrendChartWidget(185)
+        c1_l.addWidget(self.trend_chart)
+
+        c2 = QFrame()
+        c2.setObjectName("Card")
+        c2_l = QVBoxLayout(c2)
+        c2_l.addWidget(QLabel("<b>Category-wise Expenses</b>"))
+        self.cat_donut = CategoryExpenseDonutWidget(185)
+        c2_l.addWidget(self.cat_donut)
+        charts_row.addWidget(c1, 1)
+        charts_row.addWidget(c2, 1)
+        root.addLayout(charts_row)
+
+        f_row = QHBoxLayout()
+        self.type_combo = QComboBox()
+        self.type_combo.addItems(["All", "Income", "Expense"])
+        self.type_combo.currentTextChanged.connect(self.refresh)
+        f_row.addWidget(QLabel("Filter Type:"))
+        f_row.addWidget(self.type_combo)
+        f_row.addStretch(1)
+        root.addLayout(f_row)
+
+        self.table = QTableWidget(0, 6)
+        self.table.setShowGrid(False)
+        self.table.setHorizontalHeaderLabels(["Date", "Type", "Category", "Description", "Reference", "Amount"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(1, 105)
+        root.addWidget(self.table, 1)
+        self.refresh()
+
+    def refresh(self) -> None:
+        all_rows = self.repo.list_finance()
+        rec = sum(float(r["amount"]) for r in all_rows if r["tx_type"] == "income")
+        exp = sum(float(r["amount"]) for r in all_rows if r["tx_type"] == "expense")
+        self.kpi_rec.update_data("Total Funds Received", f"₹{rec/100000:.2f} L", "FY 2026-27")
+        self.kpi_exp.update_data("Total Expenses", f"₹{exp/100000:.2f} L", "Audited vouchers")
+        self.kpi_bal.update_data("Available Balance", f"₹{(rec-exp)/100000:.2f} L", "Publicly visible")
+
+        self.trend_chart.plot(all_rows)
+        self.cat_donut.plot(all_rows)
+
+        rows = self.repo.list_finance(tx_type=self.type_combo.currentText())
+        self.table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            self.table.setRowHeight(i, 48)
+            self.table.setItem(i, 0, QTableWidgetItem(r["tx_date"]))
+            lbl = "Income" if r["tx_type"] == "income" else "Expense"
+            self.table.setCellWidget(i, 1, badge_cell(lbl))
+            self.table.setItem(i, 2, QTableWidgetItem(r["category"]))
+            self.table.setItem(i, 3, QTableWidgetItem(r["title"]))
+            self.table.setItem(i, 4, QTableWidgetItem(r["reference_no"]))
+            self.table.setItem(i, 5, QTableWidgetItem(f"₹{float(r['amount']):,.0f}"))
+
+    def _add_tx(self) -> None:
+        dlg = NewFinanceTxDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.repo.create_finance_tx(dlg.get_data())
+            self.refresh()
+            self.on_data_changed()
+            self.notify_cb("Financial transaction recorded & synced.", "success")
+
+
+# ============================================================================
+# 3. WASTE MANAGEMENT
+# ============================================================================
+class NewWasteRouteDialog(QDialog):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Add Waste Collection Route")
+        self.setMinimumWidth(400)
+        root = QVBoxLayout(self)
+        form = QFormLayout()
+        self.ward = QSpinBox()
+        self.ward.setRange(1, 10)
+        self.area = QLineEdit()
+        self.time = QLineEdit("8:00 AM - 10:00 AM")
+        self.worker = QLineEdit()
+        self.vehicle = QLineEdit("MH-14-GP-104")
+        form.addRow("Ward:", self.ward)
+        form.addRow("Area *:", self.area)
+        form.addRow("Time Window:", self.time)
+        form.addRow("Worker Name *:", self.worker)
+        form.addRow("Vehicle No:", self.vehicle)
+        root.addLayout(form)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        c = QPushButton("Cancel")
+        c.setObjectName("SecondaryBtn")
+        c.clicked.connect(self.reject)
+        s = QPushButton("Add Schedule")
+        s.setObjectName("PrimaryBtn")
+        s.clicked.connect(self._save)
+        btns.addWidget(c)
+        btns.addWidget(s)
+        root.addLayout(btns)
+
+    def _save(self) -> None:
+        if not self.area.text().strip() or not self.worker.text().strip():
+            QMessageBox.warning(self, "Required", "Area and worker name are required.")
+            return
+        self.accept()
+
+    def get_data(self) -> dict[str, Any]:
+        return {
+            "ward": self.ward.value(),
+            "area_name": self.area.text().strip(),
+            "collection_time": self.time.text().strip(),
+            "assigned_worker": self.worker.text().strip(),
+            "vehicle_number": self.vehicle.text().strip(),
+        }
+
+
+class WasteView(QWidget):
+    def __init__(self, repo: ScaffoldRepositories, notify_cb: Callable[[str, str], None]) -> None:
+        super().__init__()
+        self.repo = repo
+        self.notify_cb = notify_cb
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 14, 20, 14)
+        root.setSpacing(12)
+        hdr_lay, _ = _crumb_and_header(
+            "🏠 Dashboard  ›  Waste Management",
+            "Waste Management",
+            "Manage daily ward-wise collection routes, workers, and Ghanta Gadi vehicles",
+            "+ Add Schedule",
+            self._add_route,
+        )
+        root.addLayout(hdr_lay)
+
+        self.table = QTableWidget(0, 6)
+        self.table.setShowGrid(False)
+        self.table.setHorizontalHeaderLabels(["Ward", "Area", "Collection Time", "Worker / Vehicle", "Status", "Action"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(4, 120)
+        self.table.setColumnWidth(5, 135)
+        root.addWidget(self.table, 1)
+        self.refresh()
+
+    def refresh(self) -> None:
+        rows = self.repo.list_waste_schedules()
+        self.table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            self.table.setRowHeight(i, 52)
+            self.table.setItem(i, 0, QTableWidgetItem(f"Ward {r['ward']}"))
+            self.table.setItem(i, 1, QTableWidgetItem(r["area_name"]))
+            self.table.setItem(i, 2, QTableWidgetItem(r["collection_time"]))
+            self.table.setItem(i, 3, QTableWidgetItem(f"{r['assigned_worker']} ({r['vehicle_number']})"))
+            self.table.setCellWidget(i, 4, badge_cell(r["status"]))
+
+            wrap = QWidget()
+            wl = QHBoxLayout(wrap)
+            wl.setContentsMargins(4, 4, 4, 4)
+            next_st = "In Progress" if r["status"] == "Pending" else "Completed"
+            btn = QPushButton("Start" if r["status"] == "Pending" else ("Complete" if r["status"] == "In Progress" else "Done ✓"))
+            btn.setObjectName("SecondaryBtn")
+            btn.setEnabled(r["status"] != "Completed")
+            btn.clicked.connect(lambda _=False, wid=r["id"], w=r["ward"], st=next_st: self._advance(wid, w, st))
+            wl.addWidget(btn)
+            self.table.setCellWidget(i, 5, wrap)
+
+    def _add_route(self) -> None:
+        dlg = NewWasteRouteDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.repo.create_waste_schedule(dlg.get_data())
+            self.refresh()
+            self.notify_cb("Waste collection route added.", "success")
+
+    def _advance(self, wid: str, ward: int, status: str) -> None:
+        self.repo.toggle_waste_status(wid, status)
+        self.refresh()
+        self.notify_cb(f"Ward {ward} waste collection marked {status}.", "success")
+
+
+# ============================================================================
+# 4. GRAM SABHA & MEETINGS
+# ============================================================================
+class NewMeetingDialog(QDialog):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Schedule Gram Sabha / Committee Meeting")
+        self.setMinimumWidth(460)
+        root = QVBoxLayout(self)
+        form = QFormLayout()
+        self.title_en = QLineEdit()
+        self.title_mr = QLineEdit()
+        self.mtype = QComboBox()
+        self.mtype.addItems(["Gram Sabha", "Committee"])
+        self.date = QLineEdit(datetime.now().strftime("%Y-%m-%d 11:00"))
+        self.venue = QLineEdit("Gram Panchayat Hall, Awasari Khurd")
+        self.agenda = QTextEdit()
+        self.agenda.setPlaceholderText("Comma-separated agenda items...")
+        self.agenda.setFixedHeight(60)
+        form.addRow("Title (EN) *:", self.title_en)
+        form.addRow("Title (MR):", self.title_mr)
+        form.addRow("Type:", self.mtype)
+        form.addRow("Date & Time:", self.date)
+        form.addRow("Venue:", self.venue)
+        form.addRow("Agenda Items:", self.agenda)
+        root.addLayout(form)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        c = QPushButton("Cancel")
+        c.setObjectName("SecondaryBtn")
+        c.clicked.connect(self.reject)
+        s = QPushButton("Schedule Meeting")
+        s.setObjectName("PrimaryBtn")
+        s.clicked.connect(self._save)
+        btns.addWidget(c)
+        btns.addWidget(s)
+        root.addLayout(btns)
+
+    def _save(self) -> None:
+        if not self.title_en.text().strip():
+            QMessageBox.warning(self, "Required", "Meeting title is required.")
+            return
+        self.accept()
+
+    def get_data(self) -> dict[str, Any]:
+        return {
+            "title_en": self.title_en.text().strip(),
+            "title_mr": self.title_mr.text().strip() or self.title_en.text().strip(),
+            "meeting_type": self.mtype.currentText(),
+            "meeting_date": self.date.text().strip(),
+            "venue": self.venue.text().strip(),
+            "agenda": [x.strip() for x in self.agenda.toPlainText().split(",") if x.strip()],
+        }
+
+
+class CompleteSabhaDialog(QDialog):
+    def __init__(self, meeting_title: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Record Attendance & Resolutions")
+        self.setMinimumWidth(440)
+        root = QVBoxLayout(self)
+        root.addWidget(QLabel(f"<b>{meeting_title}</b>"))
+        form = QFormLayout()
+        self.att = QSpinBox()
+        self.att.setRange(1, 2000)
+        self.att.setValue(95)
+        self.res = QTextEdit()
+        self.res.setPlaceholderText("Summarize key decisions & resolutions passed...")
+        self.res.setFixedHeight(80)
+        form.addRow("Attendance Count:", self.att)
+        form.addRow("Resolutions *:", self.res)
+        root.addLayout(form)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        c = QPushButton("Cancel")
+        c.setObjectName("SecondaryBtn")
+        c.clicked.connect(self.reject)
+        s = QPushButton("Publish Resolutions")
+        s.setObjectName("PrimaryBtn")
+        s.clicked.connect(self._save)
+        btns.addWidget(c)
+        btns.addWidget(s)
+        root.addLayout(btns)
+
+    def _save(self) -> None:
+        if not self.res.toPlainText().strip():
+            QMessageBox.warning(self, "Required", "Please enter resolutions summary.")
+            return
+        self.accept()
+
+
+class GramSabhaView(QWidget):
+    def __init__(self, repo: ScaffoldRepositories, notify_cb: Callable[[str, str], None], on_data_changed: Callable[[], None]) -> None:
+        super().__init__()
+        self.repo = repo
+        self.notify_cb = notify_cb
+        self.on_data_changed = on_data_changed
+        self._filter_past: int | None = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 14, 20, 14)
+        root.setSpacing(12)
+        hdr_lay, _ = _crumb_and_header(
+            "🏠 Dashboard  ›  Gram Sabha & Meetings",
+            "Gram Sabha & Meetings",
+            "Manage upcoming meetings, agendas, attendance, and published citizen resolutions",
+            "+ Add Meeting",
+            self._add_meeting,
+        )
+        root.addLayout(hdr_lay)
+
+        self.tabs = QTabBar()
+        self.tabs.addTab("All Meetings")
+        self.tabs.addTab("Upcoming")
+        self.tabs.addTab("Past Meetings")
+        self.tabs.currentChanged.connect(self._on_tab)
+        root.addWidget(self.tabs)
+
+        self.cards_box = QVBoxLayout()
+        self.cards_box.setSpacing(12)
+        root.addLayout(self.cards_box)
+        root.addStretch(1)
+        self.refresh()
+
+    def _on_tab(self, idx: int) -> None:
+        self._filter_past = (None, 0, 1)[idx]
+        self.refresh()
+
+    def refresh(self) -> None:
+        while self.cards_box.count():
+            it = self.cards_box.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        for m in self.repo.list_gram_sabha(self._filter_past):
+            card = QFrame()
+            card.setObjectName("Card")
+            lay = QVBoxLayout(card)
+            lay.setContentsMargins(16, 14, 16, 14)
+            top = QHBoxLayout()
+            t = QLabel(f"<b>{m['title_en']}</b><br><span style='color:#64748B;'>{m['title_mr']}</span>")
+            top.addWidget(t, 1)
+            top.addWidget(badge_cell("Completed" if m["is_past"] else "Scheduled"))
+            lay.addLayout(top)
+            lay.addWidget(QLabel(f"📅 {m['meeting_date'][:16]}  |  📍 {m['venue']}  |  👥 Attendance: {m['attendance_count']}"))
+            ag = QLabel(f"<b>Agenda:</b> {'  •  '.join(m['agenda'])}")
+            ag.setWordWrap(True)
+            lay.addWidget(ag)
+            if m.get("resolutions_summary"):
+                res = QLabel(f"<b>Resolutions:</b> {m['resolutions_summary']}")
+                res.setWordWrap(True)
+                res.setStyleSheet("color: #15803D;")
+                lay.addWidget(res)
+            elif not m["is_past"]:
+                rec_btn = QPushButton("Record Attendance & Publish Resolutions")
+                rec_btn.setObjectName("SecondaryBtn")
+                rec_btn.clicked.connect(lambda _=False, row=m: self._complete_meeting(row))
+                lay.addWidget(rec_btn, alignment=Qt.AlignmentFlag.AlignRight)
+            self.cards_box.addWidget(card)
+
+    def _add_meeting(self) -> None:
+        dlg = NewMeetingDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.repo.create_gram_sabha(dlg.get_data())
+            self.refresh()
+            self.on_data_changed()
+            self.notify_cb("Meeting scheduled & queued for sync.", "success")
+
+    def _complete_meeting(self, row: dict[str, Any]) -> None:
+        dlg = CompleteSabhaDialog(row["title_en"], self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.repo.complete_gram_sabha(row["id"], dlg.att.value(), dlg.res.toPlainText().strip())
+            self.refresh()
+            self.on_data_changed()
+            self.notify_cb("Gram Sabha resolutions published.", "success")
+
+
+# ============================================================================
+# 5. MANAGE USERS & RBAC
+# ============================================================================
+class NewUserDialog(QDialog):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Add Panchayat Official / Staff")
+        self.setMinimumWidth(410)
+        root = QVBoxLayout(self)
+        form = QFormLayout()
+        self.name = QLineEdit()
+        self.phone = QLineEdit()
+        self.role = QComboBox()
+        self.role.addItems(["staff", "gram_sevak", "sarpanch", "admin"])
+        self.dept = QComboBox()
+        self.dept.addItems(["Administration", "Water Dept.", "Electricity Dept.", "Road Dept.", "Sanitation", "IT & Portal"])
+        self.ward = QSpinBox()
+        self.ward.setRange(1, 10)
+        form.addRow("Full Name *:", self.name)
+        form.addRow("Phone *:", self.phone)
+        form.addRow("Role:", self.role)
+        form.addRow("Department:", self.dept)
+        form.addRow("Ward:", self.ward)
+        root.addLayout(form)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        c = QPushButton("Cancel")
+        c.setObjectName("SecondaryBtn")
+        c.clicked.connect(self.reject)
+        s = QPushButton("Create User")
+        s.setObjectName("PrimaryBtn")
+        s.clicked.connect(self._save)
+        btns.addWidget(c)
+        btns.addWidget(s)
+        root.addLayout(btns)
+
+    def _save(self) -> None:
+        if not self.name.text().strip() or not self.phone.text().strip():
+            QMessageBox.warning(self, "Required", "Name and phone are required.")
+            return
+        self.accept()
+
+    def get_data(self) -> dict[str, Any]:
+        return {
+            "full_name": self.name.text().strip(),
+            "phone": self.phone.text().strip(),
+            "role": self.role.currentText(),
+            "department": self.dept.currentText(),
+            "ward": self.ward.value(),
+        }
+
+
+class UsersView(QWidget):
+    def __init__(self, repo: ScaffoldRepositories, notify_cb: Callable[[str, str], None]) -> None:
+        super().__init__()
+        self.repo = repo
+        self.notify_cb = notify_cb
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 14, 20, 14)
+        root.setSpacing(12)
+        hdr_lay, _ = _crumb_and_header(
+            "🏠 Dashboard  ›  Manage Users",
+            "Manage Users & Role-Based Access",
+            "Panchayat officials (Sarpanch, Gram Sevak, Staff, Admin) synced with Supabase RLS roles",
+            "+ Add Official",
+            self._add_user,
+        )
+        root.addLayout(hdr_lay)
+
+        self.table = QTableWidget(0, 7)
+        self.table.setShowGrid(False)
+        self.table.setHorizontalHeaderLabels(["Full Name", "Role", "Department", "Ward", "Phone", "Status", "Action"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(5, 100)
+        self.table.setColumnWidth(6, 115)
+        root.addWidget(self.table, 1)
+        self.refresh()
+
+    def refresh(self) -> None:
+        rows = self.repo.list_users()
+        self.table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            self.table.setRowHeight(i, 52)
+            self.table.setItem(i, 0, QTableWidgetItem(r["full_name"]))
+            self.table.setItem(i, 1, QTableWidgetItem(r["role"].replace("_", " ").title()))
+            self.table.setItem(i, 2, QTableWidgetItem(r.get("department") or "-"))
+            self.table.setItem(i, 3, QTableWidgetItem(f"Ward {r['ward']}" if r.get("ward") else "-"))
+            self.table.setItem(i, 4, QTableWidgetItem(r.get("phone") or "-"))
+            self.table.setCellWidget(i, 5, badge_cell("Active" if r["is_active"] else "Inactive"))
+
+            wrap = QWidget()
+            wl = QHBoxLayout(wrap)
+            wl.setContentsMargins(4, 4, 4, 4)
+            btn = QPushButton("Disable" if r["is_active"] else "Enable")
+            btn.setObjectName("SecondaryBtn")
+            btn.clicked.connect(lambda _=False, uid=r["id"]: self._toggle(uid))
+            wl.addWidget(btn)
+            self.table.setCellWidget(i, 6, wrap)
+
+    def _add_user(self) -> None:
+        dlg = NewUserDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            u = self.repo.create_user(dlg.get_data())
+            self.refresh()
+            self.notify_cb(f"Official '{u['full_name']}' added.", "success")
+
+    def _toggle(self, uid: str) -> None:
+        self.repo.toggle_user_active(uid)
+        self.refresh()
+        self.notify_cb("User status updated.", "info")

@@ -1,0 +1,12 @@
+# Mazi Grampanchayat Official Admin Desktop App (₹0 Budget Stack)
+PySide6>=6.7.0
+matplotlib>=3.9.0
+reportlab>=4.2.0
+pydantic>=2.7.0
+pydantic-settings>=2.3.0
+python-dotenv>=1.0.1
+httpx>=0.27.0
+
+# Optional Cloud & AI SDKs (₹0 Free Tiers; app works offline without them too)
+supabase>=2.5.0
+google-genai>=0.4.0

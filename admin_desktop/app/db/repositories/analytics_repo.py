@@ -1,0 +1,106 @@
+"""Read-only analytics & AI Copilot data tools."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from app.db.sqlite_manager import SQLiteManager
+
+
+class AnalyticsRepository:
+    def __init__(self, db: SQLiteManager) -> None:
+        self.db = db
+
+    def dashboard_snapshot(self) -> dict[str, Any]:
+        c_rows = self.db.query_all("SELECT status FROM complaints")
+        c_counts = {"Total": len(c_rows), "Pending": 0, "In Progress": 0, "Resolved": 0, "Rejected": 0}
+        for r in c_rows:
+            c_counts[r["status"]] = c_counts.get(r["status"], 0) + 1
+
+        cert_rows = self.db.query_all("SELECT status FROM certificate_applications")
+        cert_counts = {"Total": len(cert_rows), "Pending": 0, "Approved": 0, "Rejected": 0}
+        for r in cert_rows:
+            cert_counts[r["status"]] = cert_counts.get(r["status"], 0) + 1
+
+        scheme_rows = self.db.query_all("SELECT name_en, applications_count, is_active FROM schemes")
+        active_schemes = sum(1 for s in scheme_rows if s["is_active"])
+
+        work_rows = self.db.query_all("SELECT title_en, location_text, ward, progress_percent, status, estimated_cost FROM works")
+        ongoing_works = sum(1 for w in work_rows if w["status"] in ("In Progress", "Delayed"))
+        completed_works = sum(1 for w in work_rows if w["status"] == "Completed")
+        delayed_works = sum(1 for w in work_rows if w["status"] == "Delayed")
+
+        meetings = self.db.query_all("SELECT meeting_type, is_past FROM gram_sabha_meetings WHERE is_past = 0")
+
+        fin_rows = self.db.query_all("SELECT tx_type, amount, category FROM financial_transactions")
+        received = sum(float(f["amount"]) for f in fin_rows if f["tx_type"] == "income")
+        spent = sum(float(f["amount"]) for f in fin_rows if f["tx_type"] == "expense")
+
+        recent_complaints = self.db.query_all(
+            "SELECT ticket_number, title, ward, citizen_name, created_at FROM complaints ORDER BY created_at DESC LIMIT 3"
+        )
+        recent_notices = self.db.query_all(
+            "SELECT title_en, target_audience, created_at FROM notices ORDER BY created_at DESC LIMIT 2"
+        )
+
+        return {
+            "complaints": c_counts,
+            "certificates": cert_counts,
+            "schemes": {"Total": len(scheme_rows), "Active": active_schemes, "Inactive": len(scheme_rows) - active_schemes, "items": scheme_rows},
+            "works": {
+                "Total": len(work_rows),
+                "Ongoing": ongoing_works,
+                "Completed": completed_works,
+                "Delayed": delayed_works,
+                "items": work_rows,
+            },
+            "meetings_upcoming": len(meetings),
+            "finance": {"received": received, "spent": spent, "balance": received - spent},
+            "recent_complaints": recent_complaints,
+            "recent_notices": recent_notices,
+        }
+
+    # --- Read-Only Tools for Admin AI Copilot ---
+    def get_complaint_stats_by_ward(self, ward: int | None = None, status: str | None = None) -> list[dict[str, Any]]:
+        sql = "SELECT ward, category, status, COUNT(*) AS count FROM complaints WHERE 1=1"
+        params: list[Any] = []
+        if ward is not None:
+            sql += " AND ward = ?"
+            params.append(ward)
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        sql += " GROUP BY ward, category, status ORDER BY ward ASC"
+        return self.db.query_all(sql, tuple(params))
+
+    def get_overdue_complaints(self) -> list[dict[str, Any]]:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        return self.db.query_all(
+            """
+            SELECT ticket_number, title, ward, category, assigned_department, sla_deadline, status
+            FROM complaints
+            WHERE status IN ('Pending', 'In Progress') AND sla_deadline < ?
+            ORDER BY sla_deadline ASC
+            """,
+            (now_iso,),
+        )
+
+    def get_delayed_or_costly_works(self, min_cost: float | None = None, status: str | None = None) -> list[dict[str, Any]]:
+        sql = "SELECT work_code, title_en, ward, department, estimated_cost, progress_percent, status FROM works WHERE 1=1"
+        params: list[Any] = []
+        if min_cost is not None:
+            sql += " AND estimated_cost >= ?"
+            params.append(min_cost)
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        sql += " ORDER BY estimated_cost DESC"
+        return self.db.query_all(sql, tuple(params))
+
+    def get_financial_summary(self) -> dict[str, Any]:
+        snap = self.dashboard_snapshot()["finance"]
+        by_cat = self.db.query_all(
+            "SELECT category, SUM(amount) AS total FROM financial_transactions WHERE tx_type = 'expense' GROUP BY category"
+        )
+        return {**snap, "expense_by_category": by_cat}

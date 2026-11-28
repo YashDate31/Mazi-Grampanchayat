@@ -1,0 +1,166 @@
+"""Module 12: Settings (Village Profile, ₹0 SMS Adapter, AI & Sync Controls, SMS Audit Log)."""
+
+from __future__ import annotations
+
+from typing import Callable
+
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.config import AppSettings
+from app.db.repositories.scaffold_repos import ScaffoldRepositories
+from app.db.sqlite_manager import SQLiteManager
+from app.services.ai.base import AIService
+from app.services.sms.sms_service import SMSService
+
+
+class SettingsView(QWidget):
+    def __init__(
+        self,
+        settings: AppSettings,
+        db: SQLiteManager,
+        scaffold_repo: ScaffoldRepositories,
+        ai_service: AIService,
+        sms_service: SMSService,
+        sync_cb: Callable[[], None],
+        notify_cb: Callable[[str, str], None],
+    ) -> None:
+        super().__init__()
+        self.settings = settings
+        self.db = db
+        self.scaffold_repo = scaffold_repo
+        self.ai_service = ai_service
+        self.sms_service = sms_service
+        self.sync_cb = sync_cb
+        self.notify_cb = notify_cb
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 14, 20, 14)
+        root.setSpacing(12)
+
+        crumb = QLabel("🏠 Dashboard  ›  Settings")
+        crumb.setObjectName("Breadcrumb")
+        root.addWidget(crumb)
+
+        t = QLabel("Settings & System Controls (₹0 Budget Stack)")
+        t.setObjectName("PageTitle")
+        s = QLabel("Configure Village Profile, SMS Adapter (Mock / Android Wi-Fi Gateway), AI Engine & SQLite Sync")
+        s.setObjectName("PageSubtitle")
+        root.addWidget(t)
+        root.addWidget(s)
+
+        top_row = QHBoxLayout()
+        top_row.setSpacing(14)
+
+        # Village Profile Card
+        v_card = QFrame()
+        v_card.setObjectName("Card")
+        v_lay = QVBoxLayout(v_card)
+        v_lay.setContentsMargins(16, 14, 16, 14)
+        v_lay.addWidget(QLabel("<b>Village Profile</b>"))
+        v_form = QFormLayout()
+        vp = self.scaffold_repo.get_village_profile()
+        self.v_en = QLineEdit(vp["village_name_en"])
+        self.v_mr = QLineEdit(vp["village_name_mr"])
+        self.tal_en = QLineEdit(vp["taluka_en"])
+        self.dist_en = QLineEdit(vp["district_en"])
+        v_form.addRow("Village (EN):", self.v_en)
+        v_form.addRow("Village (MR):", self.v_mr)
+        v_form.addRow("Taluka:", self.tal_en)
+        v_form.addRow("District:", self.dist_en)
+        v_lay.addLayout(v_form)
+        v_save = QPushButton("Save Village Profile")
+        v_save.setObjectName("PrimaryBtn")
+        v_save.clicked.connect(self._save_village)
+        v_lay.addWidget(v_save)
+        top_row.addWidget(v_card, 1)
+
+        # AI, SMS & Sync Card
+        sys_card = QFrame()
+        sys_card.setObjectName("Card")
+        sys_lay = QVBoxLayout(sys_card)
+        sys_lay.setContentsMargins(16, 14, 16, 14)
+        sys_lay.addWidget(QLabel("<b>Integrations & Sync (₹0 Free Tier)</b>"))
+        sys_form = QFormLayout()
+        self.sms_combo = QComboBox()
+        self.sms_combo.addItem("Mock SMS Logger (₹0 Dev)", "mock")
+        self.sms_combo.addItem("Android Wi-Fi SMS Gateway (₹0 Live Demo)", "android_gateway")
+        self.sms_combo.addItem("MSG91 (Production DLT)", "msg91")
+        self.sms_combo.addItem("Fast2SMS (Production)", "fast2sms")
+        idx = self.sms_combo.findData(self.sms_service.active_adapter_name)
+        if idx >= 0:
+            self.sms_combo.setCurrentIndex(idx)
+        self.sms_combo.currentIndexChanged.connect(self._change_sms)
+
+        self.sync_info = QLabel()
+        sys_form.addRow("AI Provider:", QLabel(self.ai_service.provider_name))
+        sys_form.addRow("Supabase Cloud:", QLabel("Configured" if self.settings.has_supabase else "Offline Demo Mode (₹0)"))
+        sys_form.addRow("SMS Adapter:", self.sms_combo)
+        sys_form.addRow("Sync Queue:", self.sync_info)
+        sys_lay.addLayout(sys_form)
+
+        btn_row = QHBoxLayout()
+        sync_btn = QPushButton("🔄 Force Sync Now")
+        sync_btn.setObjectName("SecondaryBtn")
+        sync_btn.clicked.connect(self.sync_cb)
+        test_sms = QPushButton("📲 Test SMS Adapter")
+        test_sms.setObjectName("SecondaryBtn")
+        test_sms.clicked.connect(self._test_sms)
+        btn_row.addWidget(sync_btn)
+        btn_row.addWidget(test_sms)
+        sys_lay.addLayout(btn_row)
+        top_row.addWidget(sys_card, 1)
+
+        root.addLayout(top_row)
+
+        # SMS Audit Log Table
+        root.addWidget(QLabel("<b>Recent SMS Audit Log</b>"))
+        self.sms_table = QTableWidget(0, 5)
+        self.sms_table.setHorizontalHeaderLabels(["Time", "Phone / Audience", "Event", "Adapter", "Message"])
+        self.sms_table.verticalHeader().setVisible(False)
+        self.sms_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        root.addWidget(self.sms_table, 1)
+        self.refresh()
+
+    def refresh(self) -> None:
+        self.sync_info.setText(f"{self.db.pending_sync_count()} pending / {self.db.failed_sync_count()} failed")
+        logs = self.scaffold_repo.list_sms_logs()
+        self.sms_table.setRowCount(len(logs))
+        for i, row in enumerate(logs):
+            self.sms_table.setRowHeight(i, 42)
+            self.sms_table.setItem(i, 0, QTableWidgetItem(row["created_at"][:19].replace("T", " ")))
+            self.sms_table.setItem(i, 1, QTableWidgetItem(row["phone_number"]))
+            self.sms_table.setItem(i, 2, QTableWidgetItem(row["event_type"]))
+            self.sms_table.setItem(i, 3, QTableWidgetItem(row["adapter_used"]))
+            self.sms_table.setItem(i, 4, QTableWidgetItem(row["message_body"]))
+
+    def _save_village(self) -> None:
+        self.scaffold_repo.update_village_profile(
+            self.v_en.text().strip(),
+            self.v_mr.text().strip(),
+            self.tal_en.text().strip(),
+            self.dist_en.text().strip(),
+        )
+        self.notify_cb("Village profile updated.", "success")
+
+    def _change_sms(self) -> None:
+        mode = self.sms_combo.currentData()
+        self.sms_service.set_adapter(mode)
+        self.notify_cb(f"SMS Adapter switched to '{mode}'.", "info")
+
+    def _test_sms(self) -> None:
+        res = self.sms_service.broadcast_notice("माझी ग्रामपंचायत: चाचणी SMS संदेश यशस्वी.", "Test")
+        self.refresh()
+        self.notify_cb(f"Test SMS via '{res.adapter_name}': {res.status} ({res.detail})", "success" if res.success else "warning")

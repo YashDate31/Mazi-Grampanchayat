@@ -1,0 +1,1 @@
+"""Internationalization (English & Marathi) package."""
