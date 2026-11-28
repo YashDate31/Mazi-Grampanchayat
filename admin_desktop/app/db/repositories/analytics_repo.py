@@ -26,7 +26,7 @@ class AnalyticsRepository:
         scheme_rows = self.db.query_all("SELECT name_en, applications_count, is_active FROM schemes")
         active_schemes = sum(1 for s in scheme_rows if s["is_active"])
 
-        work_rows = self.db.query_all("SELECT title_en, location_text, ward, progress_percent, status, estimated_cost FROM works")
+        work_rows = self.db.query_all("SELECT title_en, location_text, ward, progress_percent, status, estimated_cost, photo_urls_json FROM works")
         ongoing_works = sum(1 for w in work_rows if w["status"] in ("In Progress", "Delayed"))
         completed_works = sum(1 for w in work_rows if w["status"] == "Completed")
         delayed_works = sum(1 for w in work_rows if w["status"] == "Delayed")

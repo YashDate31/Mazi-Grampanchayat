@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QResizeEvent
-from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QMainWindow, QStackedWidget, QTableWidget, QVBoxLayout, QWidget
 
 from app.config import AppSettings
 from app.db.models import UserSession
@@ -108,6 +108,10 @@ class MainWindow(QMainWindow):
         }
         for widget in self.views.values():
             self.stack.addWidget(widget)
+
+        for tbl in self.findChildren(QTableWidget):
+            tbl.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+            tbl.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
 
         self.sidebar.nav_selected.connect(self._on_nav)
         self.topbar.sidebar_toggled.connect(lambda: self.sidebar.setVisible(not self.sidebar.isVisible()))

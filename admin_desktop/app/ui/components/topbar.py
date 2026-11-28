@@ -1,12 +1,13 @@
-"""Top Header Bar: Global Search, Sync Badge, Language Toggle, Bell, AI Copilot, User Profile."""
+"""Clean Top Header Bar matching ui design.pdf (no cluttered Offline pill)."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from app.db.models import UserSession
 from app.i18n.translator import Translator
+from app.ui.components.icons import get_icon
 
 
 class TopBarWidget(QWidget):
@@ -36,74 +37,74 @@ class TopBarWidget(QWidget):
         self.search_input = QLineEdit()
         self.search_input.setObjectName("GlobalSearch")
         self.search_input.setPlaceholderText(self.translator.tr("search_placeholder"))
-        self.search_input.setMinimumWidth(300)
+        self.search_input.setMinimumWidth(340)
+        self.search_input.setMaximumWidth(520)
         self.search_input.returnPressed.connect(lambda: self.search_submitted.emit(self.search_input.text()))
         layout.addWidget(self.search_input, 1)
 
-        self.sync_btn = QPushButton("● Offline Demo Mode")
-        self.sync_btn.setObjectName("SyncBadge")
-        self.sync_btn.setProperty("online", "false")
-        self.sync_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.sync_btn.clicked.connect(self.sync_clicked.emit)
-        layout.addWidget(self.sync_btn)
+        layout.addStretch(1)
 
-        self.lang_combo = QComboBox()
-        self.lang_combo.addItem("🌐 English", "en")
-        self.lang_combo.addItem("🌐 मराठी", "mr")
-        idx = 0 if translator.lang == "en" else 1
-        self.lang_combo.setCurrentIndex(idx)
-        self.lang_combo.currentIndexChanged.connect(self._on_lang_changed)
-        layout.addWidget(self.lang_combo)
-
-        self.bell_btn = QPushButton("🔔 2")
+        # Notification Bell
+        self.bell_btn = QPushButton(" 2")
+        self.bell_btn.setIcon(get_icon("bell", "#475569", 16))
+        self.bell_btn.setIconSize(QSize(16, 16))
         self.bell_btn.setObjectName("SecondaryBtn")
         self.bell_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.bell_btn.clicked.connect(self.notifications_clicked.emit)
         layout.addWidget(self.bell_btn)
 
-        self.copilot_btn = QPushButton(f"✨ {self.translator.tr('ai_copilot')}")
+        # Language Selector
+        self.lang_combo = QComboBox()
+        self.lang_combo.addItem("🌐 English", "en")
+        self.lang_combo.addItem("🌐 मराठी", "mr")
+        self.lang_combo.setCurrentIndex(0 if translator.lang == "en" else 1)
+        self.lang_combo.currentIndexChanged.connect(self._on_lang_changed)
+        layout.addWidget(self.lang_combo)
+
+        # AI Copilot Toggle
+        self.copilot_btn = QPushButton(f" {self.translator.tr('ai_copilot')}")
+        self.copilot_btn.setIcon(get_icon("sparkles", "#1D4ED8", 16))
+        self.copilot_btn.setIconSize(QSize(16, 16))
         self.copilot_btn.setObjectName("AiBtn")
         self.copilot_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copilot_btn.clicked.connect(self.copilot_toggled.emit)
         layout.addWidget(self.copilot_btn)
 
-        # Official Profile Pill
+        # Official Profile Pill with subtle sync status dot on avatar
         prof_box = QHBoxLayout()
         prof_box.setSpacing(8)
-        avatar = QLabel(session.full_name[:1].upper())
-        avatar.setFixedSize(34, 34)
-        avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        avatar.setStyleSheet(
-            "background-color: #1B7F4C; color: white; border-radius: 17px; font-weight: 700;"
+        self.avatar = QLabel(session.full_name[:1].upper())
+        self.avatar.setFixedSize(36, 36)
+        self.avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.avatar.setStyleSheet(
+            "background-color: #1B7F4C; color: white; border-radius: 18px; font-weight: 700; font-size: 13px;"
         )
         name_col = QVBoxLayout()
         name_col.setSpacing(0)
         name_lbl = QLabel(session.full_name)
         name_lbl.setStyleSheet("font-size: 12.5px; font-weight: 700;")
-        role_lbl = QLabel(session.role_display)
-        role_lbl.setStyleSheet("font-size: 11px; color: #64748B;")
+        self.role_lbl = QLabel(session.role_display)
+        self.role_lbl.setStyleSheet("font-size: 11px; color: #64748B;")
         name_col.addWidget(name_lbl)
-        name_col.addWidget(role_lbl)
-        prof_box.addWidget(avatar)
+        name_col.addWidget(self.role_lbl)
+        prof_box.addWidget(self.avatar)
         prof_box.addLayout(name_col)
         layout.addLayout(prof_box)
 
         self.translator.language_changed.connect(self.retranslate)
 
     def _on_lang_changed(self) -> None:
-        code = self.lang_combo.currentData()
-        self.translator.set_language(code)
+        self.translator.set_language(self.lang_combo.currentData())
 
     def update_sync_badge(self, is_online: bool, message: str, pending: int) -> None:
-        self.sync_btn.setProperty("online", "true" if is_online else "false")
+        """Keep sync status non-intrusive as a tooltip on the official profile."""
         suffix = f" ({pending} queued)" if pending > 0 else ""
-        self.sync_btn.setText(f"● {message}{suffix}")
-        self.sync_btn.style().unpolish(self.sync_btn)
-        self.sync_btn.style().polish(self.sync_btn)
+        self.avatar.setToolTip(f"Sync Status: {message}{suffix}")
+        self.role_lbl.setToolTip(f"Sync Status: {message}{suffix}")
 
     def update_bell_count(self, overdue_count: int) -> None:
-        self.bell_btn.setText(f"🔔 {overdue_count}")
+        self.bell_btn.setText(f" {overdue_count}")
 
     def retranslate(self) -> None:
         self.search_input.setPlaceholderText(self.translator.tr("search_placeholder"))
-        self.copilot_btn.setText(f"✨ {self.translator.tr('ai_copilot')}")
+        self.copilot_btn.setText(f" {self.translator.tr('ai_copilot')}")

@@ -353,11 +353,11 @@ class ComplaintsView(QWidget):
 
         kpi_row = QHBoxLayout()
         kpi_row.setSpacing(10)
-        self.kpi_total = KpiCard("Total Complaints", "0", "", "#475569", "📋")
-        self.kpi_pend = KpiCard("Pending", "0", "", "#D97706", "⏳")
-        self.kpi_prog = KpiCard("In Progress", "0", "", "#2563EB", "🔄")
-        self.kpi_res = KpiCard("Resolved", "0", "", "#16A34A", "✅")
-        self.kpi_rej = KpiCard("Rejected", "0", "", "#DC2626", "✖️")
+        self.kpi_total = KpiCard("Total Complaints", "0", "", "#475569", "complaints", "#F8FAFC")
+        self.kpi_pend = KpiCard("Pending", "0", "", "#D97706", "complaints", "#FFFBEB")
+        self.kpi_prog = KpiCard("In Progress", "0", "", "#2563EB", "complaints", "#F0F9FF")
+        self.kpi_res = KpiCard("Resolved", "0", "", "#16A34A", "complaints", "#F0FDF4")
+        self.kpi_rej = KpiCard("Rejected", "0", "", "#DC2626", "complaints", "#FFF5F5")
         for c in (self.kpi_total, self.kpi_pend, self.kpi_prog, self.kpi_res, self.kpi_rej):
             kpi_row.addWidget(c, 1)
         root.addLayout(kpi_row)

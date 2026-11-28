@@ -150,10 +150,10 @@ class CertificatesView(QWidget):
         root.addLayout(hdr_lay)
 
         kpi_row = QHBoxLayout()
-        self.kpi_all = KpiCard("Total Applications", "0", "", "#475569", "📄")
-        self.kpi_pend = KpiCard("Pending", "0", "", "#D97706", "⏳")
-        self.kpi_app = KpiCard("Approved", "0", "", "#16A34A", "✅")
-        self.kpi_rej = KpiCard("Rejected", "0", "", "#DC2626", "✖️")
+        self.kpi_all = KpiCard("Total Applications", "0", "", "#475569", "certificates", "#F8FAFC")
+        self.kpi_pend = KpiCard("Pending", "0", "", "#D97706", "certificates", "#FFFBEB")
+        self.kpi_app = KpiCard("Approved", "0", "", "#16A34A", "certificates", "#F0FDF4")
+        self.kpi_rej = KpiCard("Rejected", "0", "", "#DC2626", "certificates", "#FFF5F5")
         for c in (self.kpi_all, self.kpi_pend, self.kpi_app, self.kpi_rej):
             kpi_row.addWidget(c, 1)
         root.addLayout(kpi_row)
@@ -324,9 +324,9 @@ class FinanceView(QWidget):
         root.addLayout(hdr_lay)
 
         kpi_row = QHBoxLayout()
-        self.kpi_rec = KpiCard("Total Funds Received", "₹0", "", "#16A34A", "₹")
-        self.kpi_exp = KpiCard("Total Expenses", "₹0", "", "#DC2626", "📤")
-        self.kpi_bal = KpiCard("Available Balance", "₹0", "", "#2563EB", "🏦")
+        self.kpi_rec = KpiCard("Total Funds Received", "₹0", "", "#16A34A", "finance", "#F0FDF4")
+        self.kpi_exp = KpiCard("Total Expenses", "₹0", "", "#DC2626", "finance", "#FFF5F5")
+        self.kpi_bal = KpiCard("Available Balance", "₹0", "", "#2563EB", "finance", "#F0F9FF")
         for c in (self.kpi_rec, self.kpi_exp, self.kpi_bal):
             kpi_row.addWidget(c, 1)
         root.addLayout(kpi_row)

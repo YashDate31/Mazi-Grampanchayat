@@ -248,11 +248,11 @@ class WorksView(QWidget):
 
         kpi_row = QHBoxLayout()
         kpi_row.setSpacing(10)
-        self.kpi_total = KpiCard("Total Works", "0", "", "#2563EB", "🏗️")
-        self.kpi_ongoing = KpiCard("Ongoing Works", "0", "", "#D97706", "⚙️")
-        self.kpi_comp = KpiCard("Completed Works", "0", "", "#16A34A", "✅")
-        self.kpi_delay = KpiCard("Delayed Works", "0", "", "#DC2626", "⏱️")
-        self.kpi_cost = KpiCard("Total Estimated Cost", "₹0", "", "#7C3AED", "₹")
+        self.kpi_total = KpiCard("Total Works", "0", "", "#2563EB", "works", "#F0F9FF")
+        self.kpi_ongoing = KpiCard("Ongoing Works", "0", "", "#D97706", "works", "#FFFBEB")
+        self.kpi_comp = KpiCard("Completed Works", "0", "", "#16A34A", "works", "#F0FDF4")
+        self.kpi_delay = KpiCard("Delayed Works", "0", "", "#DC2626", "works", "#FFF5F5")
+        self.kpi_cost = KpiCard("Total Estimated Cost", "₹0", "", "#7C3AED", "finance", "#F5F3FF")
         for c in (self.kpi_total, self.kpi_ongoing, self.kpi_comp, self.kpi_delay, self.kpi_cost):
             kpi_row.addWidget(c, 1)
         root.addLayout(kpi_row)

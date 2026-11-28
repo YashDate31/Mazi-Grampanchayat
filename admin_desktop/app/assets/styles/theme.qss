@@ -45,9 +45,9 @@ QPushButton#NavItem:hover {
 }
 
 QPushButton#NavItem[active="true"] {
-    background-color: #1B7F4C;
-    color: #FFFFFF;
-    font-weight: 600;
+    background-color: #E6F7EE;
+    color: #15803D;
+    font-weight: 700;
 }
 
 /* Top Header */
@@ -244,6 +244,15 @@ QTabBar::tab:selected {
 QWidget#CopilotDrawer {
     background-color: #FFFFFF;
     border-left: 1px solid #E2E8F0;
+}
+
+QScrollArea {
+    background: transparent;
+    border: none;
+}
+
+QTableView {
+    outline: 0;
 }
 
 QScrollBar:vertical {
