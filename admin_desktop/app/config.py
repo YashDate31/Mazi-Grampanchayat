@@ -37,7 +37,7 @@ class AppSettings(BaseSettings):
     gemini_embedding_model: str = "text-embedding-004"
 
     sms_adapter: str = "mock"  # mock | android_gateway | msg91 | fast2sms
-    android_sms_gateway_url: str = "http://192.168.1.50:8080/send"
+    android_sms_gateway_url: str = "http://192.168.1.50:8082/"
     android_sms_gateway_token: str = ""
     msg91_auth_key: str = ""
     msg91_template_id: str = ""

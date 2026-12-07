@@ -105,9 +105,19 @@ class SettingsView(QWidget):
         self.sms_combo.currentIndexChanged.connect(self._change_sms)
 
         self.sync_info = QLabel()
+        self.gw_url = QLineEdit(self.settings.android_sms_gateway_url)
+        self.gw_url.setPlaceholderText("http://192.168.1.50:8082/")
+        self.gw_token = QLineEdit(self.settings.android_sms_gateway_token)
+        self.gw_token.setPlaceholderText("Traccar Local Service Token")
+        self.test_phone = QLineEdit("+91")
+        self.test_phone.setPlaceholderText("10-digit or +91 phone for Test SMS")
+
         sys_form.addRow("AI Provider:", QLabel(self.ai_service.provider_name))
         sys_form.addRow("Supabase Cloud:", QLabel("Configured" if self.settings.has_supabase else "Local Live Bridge (http://127.0.0.1:8787)"))
         sys_form.addRow("SMS Adapter:", self.sms_combo)
+        sys_form.addRow("Gateway URL:", self.gw_url)
+        sys_form.addRow("Gateway Token:", self.gw_token)
+        sys_form.addRow("Test Phone:", self.test_phone)
         sys_form.addRow("Sync Queue:", self.sync_info)
         sys_lay.addLayout(sys_form)
 
@@ -185,13 +195,29 @@ class SettingsView(QWidget):
         )
         self.notify_cb("Village profile updated.", "success")
 
-    def _change_sms(self) -> None:
+    def _apply_sms_settings(self) -> None:
+        self.settings.android_sms_gateway_url = self.gw_url.text().strip()
+        self.settings.android_sms_gateway_token = self.gw_token.text().strip()
         mode = self.sms_combo.currentData()
         self.sms_service.set_adapter(mode)
-        self.notify_cb(f"SMS Adapter switched to '{mode}'.", "info")
+
+    def _change_sms(self) -> None:
+        self._apply_sms_settings()
+        self.notify_cb(f"SMS Adapter switched to '{self.sms_service.active_adapter_name}'.", "info")
 
     def _test_sms(self) -> None:
-        res = self.sms_service.broadcast_notice("माझी ग्रामपंचायत: चाचणी SMS संदेश यशस्वी.", "Test")
+        self._apply_sms_settings()
+        target = self.test_phone.text().strip()
+        if len("".join(c for c in target if c.isdigit())) >= 10:
+            res = self.sms_service._dispatch(
+                target,
+                "माझी ग्रामपंचायत: Traccar SMS Gateway चाचणी संदेश यशस्वी.",
+                "test_sms",
+                None,
+                None,
+            )
+        else:
+            res = self.sms_service.broadcast_notice("माझी ग्रामपंचायत: चाचणी SMS संदेश यशस्वी.", "Test")
         self.refresh()
         self.notify_cb(f"Test SMS via '{res.adapter_name}': {res.status} ({res.detail})", "success" if res.success else "warning")
 

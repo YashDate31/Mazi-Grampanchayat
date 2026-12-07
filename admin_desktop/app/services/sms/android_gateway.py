@@ -19,7 +19,11 @@ class AndroidGatewayAdapter(SMSAdapter):
     def send(self, phone: str, message: str) -> SMSResult:
         headers = {"Content-Type": "application/json"}
         if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
+            # Traccar SMS Gateway (port 8082) expects the raw Local Service token in Authorization header
+            if ":8082" in self.endpoint_url or self.token.lower().startswith("bearer "):
+                headers["Authorization"] = self.token
+            else:
+                headers["Authorization"] = f"Bearer {self.token}"
         try:
             resp = httpx.post(
                 self.endpoint_url,
