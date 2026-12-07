@@ -17,6 +17,7 @@ from app.db.sync_engine import SyncEngine
 from app.i18n.translator import Translator
 from app.services.ai.gemini_service import GeminiAIService
 from app.services.auth_service import AuthService
+from app.services.local_bridge import start_local_bridge_thread
 from app.services.pdf_service import PDFReportService
 from app.services.sms.sms_service import SMSService
 from app.ui.login_dialog import LoginDialog
@@ -37,6 +38,7 @@ def main() -> int:
     # Initialize local SQLite mirror & seed realistic Awasari Khurd demo data
     db = SQLiteManager(settings.local_db_path)
     seed_if_empty(db)
+    start_local_bridge_thread(db, port=8787)
 
     cloud = SupabaseGateway(settings)
     sync_engine = SyncEngine(db, cloud)

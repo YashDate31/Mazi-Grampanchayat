@@ -1,7 +1,8 @@
-"""Clickable Photo Lightbox Modal for Complaint & Work site photos."""
+"""Clickable Photo Lightbox & helper supporting both local files and base64 data URLs."""
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -9,8 +10,26 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout
 
 
+def pixmap_from_src(src: str) -> QPixmap | None:
+    """Load a QPixmap from either a local path or a base64 data:image URL."""
+    if not src:
+        return None
+    if src.startswith("data:image/") and "," in src:
+        try:
+            raw = base64.b64decode(src.split(",", 1)[1])
+            pix = QPixmap()
+            if pix.loadFromData(raw):
+                return pix
+        except Exception:
+            return None
+    if Path(src).exists():
+        pix = QPixmap(src)
+        return pix if not pix.isNull() else None
+    return None
+
+
 class PhotoLightbox(QDialog):
-    def __init__(self, image_path: str, title: str = "Field Photo", parent=None) -> None:
+    def __init__(self, image_src: str, title: str = "Field Photo", parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
         self.resize(560, 420)
@@ -19,9 +38,11 @@ class PhotoLightbox(QDialog):
 
         lbl = QLabel()
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        if image_path and Path(image_path).exists():
-            pix = QPixmap(image_path)
-            lbl.setPixmap(pix.scaled(520, 340, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        pix = pixmap_from_src(image_src)
+        if pix:
+            lbl.setPixmap(
+                pix.scaled(520, 340, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            )
         else:
             lbl.setText("No photo file found locally.")
         layout.addWidget(lbl, 1)

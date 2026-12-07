@@ -60,13 +60,15 @@ class DonutChartWidget(QWidget):
                 start_angle -= span
 
         # Center Label
+        center_val = getattr(self, "_center_val_override", None) or str(total)
+        center_sub = getattr(self, "_center_sub_override", None) or "Total"
         p.setPen(QColor("#0F172A"))
-        f_num = QFont("Segoe UI", 18, QFont.Weight.Bold)
+        f_num = QFont("Segoe UI", 16 if len(center_val) > 4 else 18, QFont.Weight.Bold)
         p.setFont(f_num)
-        p.drawText(QRectF(rect.left(), cy - 18, rect.width(), 24), Qt.AlignmentFlag.AlignCenter, str(total))
+        p.drawText(QRectF(rect.left(), cy - 18, rect.width(), 24), Qt.AlignmentFlag.AlignCenter, center_val)
         p.setPen(QColor("#64748B"))
         p.setFont(QFont("Segoe UI", 9))
-        p.drawText(QRectF(rect.left(), cy + 6, rect.width(), 18), Qt.AlignmentFlag.AlignCenter, "Total")
+        p.drawText(QRectF(rect.left(), cy + 6, rect.width(), 18), Qt.AlignmentFlag.AlignCenter, center_sub)
 
         # Right-side Legend
         lx = rect.right() + 22
@@ -292,6 +294,9 @@ class CategoryExpenseDonutWidget(DonutChartWidget):
             if t["tx_type"] == "expense":
                 by_cat[t["category"]] = by_cat.get(t["category"], 0.0) + float(t["amount"])
         palette = ["#1B7F4C", "#2563EB", "#D97706", "#7C3AED", "#DC2626"]
+        total_amt = sum(by_cat.values())
+        self._center_val_override = f"₹{total_amt/100000:.1f}L" if total_amt > 0 else "₹0"
+        self._center_sub_override = "Spent"
         self._items = [
             (f"{cat[:14]} (₹{amt/100000:.1f}L)", int(amt), palette[idx % len(palette)])
             for idx, (cat, amt) in enumerate(by_cat.items())

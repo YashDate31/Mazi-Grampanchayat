@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 from app.db.repositories.work_repo import WorkRepository
 from app.i18n.translator import Translator
 from app.ui.components.kpi_card import KpiCard
-from app.ui.components.photo_lightbox import PhotoLightbox
+from app.ui.components.photo_lightbox import PhotoLightbox, pixmap_from_src
 from app.ui.components.status_badge import badge_cell
 
 
@@ -351,14 +351,15 @@ class WorksView(QWidget):
             self.table.setCellWidget(i, 7, badge_cell(row["status"]))
 
             photos = row.get("photo_urls") or []
-            if photos and Path(photos[0]).exists():
+            pix = pixmap_from_src(photos[0]) if photos else None
+            if pix:
                 ph_wrap = QWidget()
                 ph_lay = QHBoxLayout(ph_wrap)
                 ph_lay.setContentsMargins(4, 4, 4, 4)
                 ph_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 p_btn = QPushButton()
                 p_btn.setFixedSize(54, 34)
-                p_btn.setIcon(QPixmap(photos[0]))
+                p_btn.setIcon(pix)
                 p_btn.setIconSize(QSize(48, 30))
                 p_btn.setStyleSheet("border:1px solid #CBD5E1;border-radius:6px;background:white;")
                 p_btn.clicked.connect(lambda _=False, p=photos[0], t=row["title_en"]: PhotoLightbox(p, t, self).exec())

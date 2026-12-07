@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ComplaintDetailModal } from '../components/ComplaintDetailModal';
 import { ComplaintWizardModal } from '../components/ComplaintWizardModal';
 import { StatusPill } from '../components/StatusPill';
 import { useLanguage } from '../context/LanguageContext';
-import { saveComplaintFeedback } from '../services/dataService';
+import { getCitizenProfile, saveComplaintFeedback } from '../services/dataService';
 import type { Complaint, ComplaintStatus } from '../types/database';
 
 interface ComplaintsPageProps {
@@ -20,24 +20,35 @@ export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
   onComplaintsUpdated,
 }) => {
   const { lang, t } = useLanguage();
-  const [statusFilter, setStatusFilter] = useState<'All' | ComplaintStatus>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | 'Mine' | ComplaintStatus>('All');
   const [search, setSearch] = useState(initialSearch);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [selected, setSelected] = useState<Complaint | null>(null);
 
+  useEffect(() => {
+    setSearch(initialSearch);
+  }, [initialSearch]);
+
+  const citizenPhone = getCitizenProfile().phone.replace(/\D/g, '').slice(-10);
+
   const counts = useMemo(() => {
     return {
       All: complaints.length,
+      Mine: complaints.filter((c) => c.citizen_phone.replace(/\D/g, '').endsWith(citizenPhone)).length,
       Pending: complaints.filter((c) => c.status === 'Pending').length,
       'In Progress': complaints.filter((c) => c.status === 'In Progress').length,
       Resolved: complaints.filter((c) => c.status === 'Resolved').length,
     };
-  }, [complaints]);
+  }, [complaints, citizenPhone]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return complaints.filter((c) => {
-      if (statusFilter !== 'All' && c.status !== statusFilter) return false;
+      if (statusFilter === 'Mine') {
+        if (!c.citizen_phone.replace(/\D/g, '').endsWith(citizenPhone)) return false;
+      } else if (statusFilter !== 'All' && c.status !== statusFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         c.ticket_number.toLowerCase().includes(q) ||
@@ -46,10 +57,11 @@ export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
         c.location_text.toLowerCase().includes(q)
       );
     });
-  }, [complaints, statusFilter, search]);
+  }, [complaints, statusFilter, search, citizenPhone]);
 
-  const chips: Array<{ id: 'All' | ComplaintStatus; label: string; count: number }> = [
+  const chips: Array<{ id: 'All' | 'Mine' | ComplaintStatus; label: string; count: number }> = [
     { id: 'All', label: t('all'), count: counts.All },
+    { id: 'Mine', label: lang === 'mr' ? 'माझ्या' : 'Mine', count: counts.Mine },
     { id: 'Pending', label: t('pending'), count: counts.Pending },
     { id: 'In Progress', label: t('inProgress'), count: counts['In Progress'] },
     { id: 'Resolved', label: t('resolved'), count: counts.Resolved },
@@ -57,7 +69,6 @@ export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
 
   return (
     <div className="p-4 flex flex-col gap-3">
-      {/* Header + + New Complaint Button */}
       <div className="flex items-start justify-between gap-2">
         <div>
           <h1 className="text-[20px] font-bold text-on-surface">{t('complaintsTitle')}</h1>
@@ -72,7 +83,6 @@ export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
         </button>
       </div>
 
-      {/* Filter Chips */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar py-0.5">
         {chips.map((ch) => {
           const active = statusFilter === ch.id;
@@ -93,7 +103,6 @@ export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
         })}
       </div>
 
-      {/* Search */}
       <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-surface-container border border-outline">
         <span className="material-symbols-outlined text-muted text-[18px]">search</span>
         <input
@@ -103,9 +112,17 @@ export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
           placeholder={t('complaintSearch')}
           className="w-full bg-transparent border-0 p-0 text-[13.5px] focus:ring-0"
         />
+        {search && (
+          <button
+            type="button"
+            onClick={() => setSearch('')}
+            className="text-[11px] font-semibold text-primary shrink-0"
+          >
+            {lang === 'mr' ? 'साफ करा' : 'Clear'}
+          </button>
+        )}
       </div>
 
-      {/* Complaint Cards */}
       <div className="flex flex-col gap-2.5">
         {filtered.map((c) => (
           <button
@@ -138,8 +155,20 @@ export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
         ))}
 
         {filtered.length === 0 && (
-          <div className="bg-surface-container border border-outline rounded-lg p-6 text-center text-[13px] text-muted">
-            {lang === 'mr' ? 'कोणतीही तक्रार आढळली नाही.' : 'No complaints match your filter.'}
+          <div className="bg-surface-container border border-outline rounded-lg p-6 text-center text-[13px] text-muted space-y-2">
+            <div>{lang === 'mr' ? 'कोणतीही तक्रार आढळली नाही.' : 'No complaints match your filter.'}</div>
+            {(search || statusFilter !== 'All') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setStatusFilter('All');
+                }}
+                className="px-3 py-1 rounded-full bg-primary-container text-primary text-[12px] font-semibold"
+              >
+                {lang === 'mr' ? 'सर्व पहा' : 'Reset Filters'}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -153,8 +182,8 @@ export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
       <ComplaintDetailModal
         complaint={selected}
         onClose={() => setSelected(null)}
-        onSubmitFeedback={(cid, rating, fb) => {
-          const updated = saveComplaintFeedback(cid, rating, fb);
+        onSubmitFeedback={async (cid, rating, fb) => {
+          const updated = await saveComplaintFeedback(cid, rating, fb);
           onComplaintsUpdated(updated);
           setSelected(updated.find((x) => x.id === cid) || null);
         }}

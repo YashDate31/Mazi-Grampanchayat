@@ -19,6 +19,8 @@ const NAV_TABS: Array<{ id: AppRoute; icon: string; labelKey: string }> = [
   { id: 'profile', icon: 'person', labelKey: 'navProfile' },
 ];
 
+const SECONDARY_ROUTES: AppRoute[] = ['works', 'certificates', 'notices', 'sabha', 'waste'];
+
 export const AppShell: React.FC<AppShellProps> = ({
   route,
   onNavigate,
@@ -29,35 +31,49 @@ export const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const { lang, toggleLang, t } = useLanguage();
 
-  const activeTab: AppRoute =
-    route === 'works' || route === 'certificates' || route === 'notices' || route === 'sabha' || route === 'waste'
-      ? 'services'
-      : route;
+  const isSecondary = SECONDARY_ROUTES.includes(route);
+  const activeTab: AppRoute = isSecondary ? 'services' : route;
 
   return (
     <div className="min-h-screen bg-surface flex justify-center">
-      <div className="min-h-screen w-full max-w-[430px] bg-surface flex flex-col relative pb-24 shadow-sm">
-        {/* Sticky 56px Top App Bar matching Stitch code.html */}
+      <div className="min-h-screen w-full max-w-[430px] bg-surface flex flex-col relative pb-28 shadow-sm">
+        {/* Sticky 56px Top App Bar */}
         <header className="sticky top-0 z-30 h-[56px] bg-surface-container border-b border-outline px-4 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('home')}
-            className="flex items-center gap-2 min-w-0 text-left"
-          >
-            <div className="w-9 h-9 rounded-md bg-primary-container flex items-center justify-center shrink-0">
-              <svg className="w-6 h-6 text-primary" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 3L4 9v2h16V9l-8-6zm-5 9v7h2v-7H7zm4 0v7h2v-7h-2zm4 0v7h2v-7h-2zM3 20v2h18v-2H3z" />
-              </svg>
-            </div>
-            <div className="min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            {isSecondary ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('services')}
+                aria-label={t('back')}
+                className="w-9 h-9 rounded-full bg-surface text-on-surface flex items-center justify-center shrink-0 hover:bg-primary-container"
+              >
+                <span className="material-symbols-outlined text-[20px]">arrow_back</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigate('home')}
+                className="w-9 h-9 rounded-md bg-primary-container flex items-center justify-center shrink-0"
+                aria-label={t('brandTitle')}
+              >
+                <svg className="w-6 h-6 text-primary" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 3L4 9v2h16V9l-8-6zm-5 9v7h2v-7H7zm4 0v7h2v-7h-2zm4 0v7h2v-7h-2zM3 20v2h18v-2H3z" />
+                </svg>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate('home')}
+              className="min-w-0 text-left"
+            >
               <div className="text-[15px] font-semibold text-on-surface leading-tight truncate">
                 {t('brandTitle')}
               </div>
               <div className="text-[12px] text-on-surface-variant leading-tight truncate">
                 {villageName}
               </div>
-            </div>
-          </button>
+            </button>
+          </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -104,7 +120,6 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </header>
 
-        {/* Main Content */}
         <main className="flex-1 flex flex-col">{children}</main>
 
         {/* Floating Action Button: Gram Mitra AI */}

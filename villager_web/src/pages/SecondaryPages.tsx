@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StatusPill } from '../components/StatusPill';
 import { useLanguage } from '../context/LanguageContext';
 import { createCertificateRequest, getCitizenProfile } from '../services/dataService';
@@ -24,18 +24,28 @@ export const CertificatesPage: React.FC<{
   const [name, setName] = useState(profile.full_name);
   const [phone, setPhone] = useState(profile.phone);
   const [ward, setWard] = useState(profile.ward || 3);
+  const [statusFilter, setStatusFilter] = useState<'All' | 'Pending' | 'Approved'>('All');
   const [submittedMsg, setSubmittedMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleApply = (e: React.FormEvent) => {
+  const handleApply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !phone.trim()) return;
-    const item = createCertificateRequest({
+    setErrorMsg('');
+    setSubmittedMsg('');
+    if (!name.trim() || !phone.trim()) {
+      setErrorMsg(lang === 'mr' ? 'कृपया नाव आणि मोबाईल नंबर भरा.' : 'Name and phone number are required.');
+      return;
+    }
+    setSubmitting(true);
+    const item = await createCertificateRequest({
       applicant_name: name.trim(),
       applicant_phone: phone.trim(),
       ward,
       certificate_type: certType,
       docs: ['रेशन कार्ड प्रत', 'रहिवास पुरावा'],
     });
+    setSubmitting(false);
     onCertificateCreated(item);
     setSubmittedMsg(
       lang === 'mr'
@@ -44,6 +54,12 @@ export const CertificatesPage: React.FC<{
     );
   };
 
+  const filteredCerts = useMemo(() => {
+    if (statusFilter === 'All') return certificates;
+    if (statusFilter === 'Pending') return certificates.filter((c) => c.status === 'Pending' || c.status === 'Under Review');
+    return certificates.filter((c) => c.status === 'Approved');
+  }, [certificates, statusFilter]);
+
   return (
     <div className="p-4 flex flex-col gap-4">
       <div>
@@ -51,8 +67,7 @@ export const CertificatesPage: React.FC<{
         <p className="text-[12px] text-on-surface-variant">{t('certsSub')}</p>
       </div>
 
-      {/* Application Form */}
-      <form onSubmit={handleApply} className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-3">
+      <form onSubmit={(e) => void handleApply(e)} className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-3">
         <div className="text-[14px] font-bold text-on-surface">
           {lang === 'mr' ? 'नवीन दाखला अर्ज' : 'New Certificate Application'}
         </div>
@@ -99,18 +114,39 @@ export const CertificatesPage: React.FC<{
             ? 'कागदपत्र पडताळणी पंचायत कार्यालयात केली जाईल (येथे ID नंबर टाकण्याची गरज नाही).'
             : 'Documents are verified at the Panchayat counter — no ID numbers required here.'}
         </p>
-        <button type="submit" className="w-full py-2.5 rounded-md bg-primary text-on-primary font-semibold text-[13.5px]">
-          {t('submit')}
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full py-2.5 rounded-md bg-primary text-on-primary font-semibold text-[13.5px] disabled:opacity-60"
+        >
+          {submitting ? '...' : t('submit')}
         </button>
+        {errorMsg && <div className="text-[12.5px] font-semibold text-error">{errorMsg}</div>}
         {submittedMsg && <div className="text-[12.5px] font-semibold text-success">{submittedMsg}</div>}
       </form>
 
-      {/* Application Status List */}
-      <div className="space-y-2">
-        <h2 className="text-[15px] font-bold text-on-surface">
-          {lang === 'mr' ? 'माझ्या अर्जांची स्थिती' : 'Application Status'}
-        </h2>
-        {certificates.map((c) => (
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[15px] font-bold text-on-surface">
+            {lang === 'mr' ? 'अर्जांची स्थिती' : 'Application Status'}
+          </h2>
+          <div className="flex gap-1.5">
+            {(['All', 'Pending', 'Approved'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                  statusFilter === st ? 'bg-primary text-on-primary border-primary' : 'bg-surface-container border-outline text-on-surface-variant'
+                }`}
+              >
+                {st === 'All' ? t('all') : st === 'Pending' ? t('pending') : t('resolved')}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredCerts.map((c) => (
           <div key={c.id} className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-metric font-bold text-primary">{c.application_no}</span>
@@ -136,10 +172,27 @@ export const WorksFinancePage: React.FC<{
 }> = ({ works, finance }) => {
   const { lang, t } = useLanguage();
   const [tab, setTab] = useState<'works' | 'finance'>('works');
+  const [wardFilter, setWardFilter] = useState<number>(0);
+  const [selectedWork, setSelectedWork] = useState<WorkItem | null>(null);
 
   const received = finance.filter((f) => f.tx_type === 'income').reduce((a, b) => a + b.amount, 0);
   const spent = finance.filter((f) => f.tx_type === 'expense').reduce((a, b) => a + b.amount, 0);
   const pct = received > 0 ? Math.min(100, Math.round((spent / received) * 100)) : 0;
+
+  const filteredWorks = useMemo(
+    () => (wardFilter === 0 ? works : works.filter((w) => w.ward === wardFilter)),
+    [works, wardFilter]
+  );
+
+  const expenseCategories = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const tx of finance) {
+      if (tx.tx_type === 'expense') {
+        map[tx.category] = (map[tx.category] || 0) + tx.amount;
+      }
+    }
+    return Object.entries(map);
+  }, [finance]);
 
   return (
     <div className="p-4 flex flex-col gap-3">
@@ -148,7 +201,6 @@ export const WorksFinancePage: React.FC<{
         <p className="text-[12px] text-on-surface-variant">{t('worksFinanceSub')}</p>
       </div>
 
-      {/* Budget Summary */}
       <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2.5">
         <div className="grid grid-cols-3 gap-2 text-center">
           <div className="bg-primary-container rounded-md p-2">
@@ -169,7 +221,6 @@ export const WorksFinancePage: React.FC<{
         </div>
       </div>
 
-      {/* Switch Tabs */}
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
@@ -193,8 +244,30 @@ export const WorksFinancePage: React.FC<{
 
       {tab === 'works' ? (
         <div className="space-y-2.5">
-          {works.map((w) => (
-            <div key={w.id} className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2">
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+            {[0, 1, 2, 3, 4, 5, 6].map((w) => (
+              <button
+                key={w}
+                type="button"
+                onClick={() => setWardFilter(w)}
+                className={`px-3 py-1 rounded-full text-[11.5px] font-semibold whitespace-nowrap border ${
+                  wardFilter === w
+                    ? 'bg-primary text-on-primary border-primary'
+                    : 'bg-surface-container border-outline text-on-surface-variant'
+                }`}
+              >
+                {w === 0 ? t('all') : `${lang === 'mr' ? 'वॉर्ड' : 'Ward'} ${w}`}
+              </button>
+            ))}
+          </div>
+
+          {filteredWorks.map((w) => (
+            <button
+              key={w.id}
+              type="button"
+              onClick={() => setSelectedWork(w)}
+              className="w-full text-left bg-surface-container border border-outline rounded-lg p-3.5 space-y-2"
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="text-[11px] font-metric text-muted">{w.work_code} • Ward {w.ward}</div>
@@ -217,11 +290,33 @@ export const WorksFinancePage: React.FC<{
                 <span>₹{(w.estimated_cost / 100000).toFixed(2)} {lang === 'mr' ? 'लाख' : 'Lakh'}</span>
                 <span>{w.contractor_name}</span>
               </div>
-            </div>
+            </button>
           ))}
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-3">
+          {expenseCategories.length > 0 && (
+            <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2">
+              <div className="text-[13px] font-bold text-on-surface">
+                {lang === 'mr' ? 'विभागनिहाय खर्च' : 'Category-wise Spending'}
+              </div>
+              {expenseCategories.map(([cat, amt]) => {
+                const cPct = spent > 0 ? Math.round((amt / spent) * 100) : 0;
+                return (
+                  <div key={cat} className="space-y-1">
+                    <div className="flex justify-between text-[12px]">
+                      <span className="text-on-surface-variant">{cat}</span>
+                      <span className="font-metric font-semibold">₹{(amt / 100000).toFixed(2)}L ({cPct}%)</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-surface overflow-hidden">
+                      <div className="h-full bg-primary rounded-full" style={{ width: `${cPct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {finance.map((tx) => (
             <div key={tx.id} className="bg-surface-container border border-outline rounded-lg p-3 flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -235,6 +330,35 @@ export const WorksFinancePage: React.FC<{
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {selectedWork && (
+        <div className="fixed inset-0 z-50 flex justify-center items-end bg-black/40">
+          <div className="w-full max-w-[430px] bg-surface-container rounded-t-xl p-4 space-y-3">
+            <div className="flex items-start justify-between">
+              <div>
+                <div className="text-[11px] font-metric text-muted">{selectedWork.work_code} • {selectedWork.department}</div>
+                <h3 className="text-[16px] font-bold text-on-surface">
+                  {lang === 'mr' ? selectedWork.title_mr : selectedWork.title_en}
+                </h3>
+              </div>
+              <button type="button" onClick={() => setSelectedWork(null)} className="w-8 h-8 rounded-full bg-surface flex items-center justify-center">
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+            <img
+              src={selectedWork.photo_urls[0] || '/images/road-work.svg'}
+              alt={selectedWork.title_en}
+              className="w-full h-36 object-cover rounded-lg border border-outline"
+            />
+            <div className="grid grid-cols-2 gap-2 text-[12.5px] bg-surface p-3 rounded-lg">
+              <div><span className="text-muted">{lang === 'mr' ? 'अंदाजित खर्च:' : 'Est. Cost:'}</span> <b>₹{selectedWork.estimated_cost.toLocaleString()}</b></div>
+              <div><span className="text-muted">{lang === 'mr' ? 'झालेला खर्च:' : 'Spent:'}</span> <b>₹{selectedWork.amount_spent.toLocaleString()}</b></div>
+              <div><span className="text-muted">{lang === 'mr' ? 'कंत्राटदार:' : 'Contractor:'}</span> <b>{selectedWork.contractor_name || '-'}</b></div>
+              <div><span className="text-muted">{lang === 'mr' ? 'मुदत:' : 'Target End:'}</span> <b>{selectedWork.expected_end_date}</b></div>
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -292,14 +416,16 @@ export const GramSabhaPage: React.FC<{ meetings: GramSabhaMeeting[] }> = ({ meet
 };
 
 export const WastePage: React.FC<{ schedules: WasteSchedule[] }> = ({ schedules }) => {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   return (
     <div className="p-4 flex flex-col gap-3">
       <h1 className="text-[20px] font-bold text-on-surface">{t('wasteTitle')}</h1>
       {schedules.map((s) => (
         <div key={s.id} className="bg-surface-container border border-outline rounded-lg p-3.5 flex items-center justify-between gap-2">
           <div>
-            <div className="text-[14.5px] font-bold text-on-surface">वॉर्ड {s.ward} — {s.area_name}</div>
+            <div className="text-[14.5px] font-bold text-on-surface">
+              {lang === 'mr' ? 'वॉर्ड' : 'Ward'} {s.ward} — {s.area_name}
+            </div>
             <div className="text-[12px] text-on-surface-variant">🕒 {s.collection_time} • {s.assigned_worker} ({s.vehicle_number})</div>
           </div>
           <StatusPill status={s.status} />

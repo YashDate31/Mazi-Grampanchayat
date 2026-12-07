@@ -23,7 +23,9 @@ export const SchemesPage: React.FC<SchemesPageProps> = ({ schemes }) => {
     { id: 'Farmer', mr: 'शेतकरी', en: 'Farmer' },
     { id: 'Housing', mr: 'घरकुल', en: 'Housing' },
     { id: 'Energy', mr: 'ऊर्जा', en: 'Energy' },
+    { id: 'Water', mr: 'पाणी', en: 'Water' },
     { id: 'Student', mr: 'विद्यार्थी', en: 'Student' },
+    { id: 'Women', mr: 'महिला', en: 'Women' },
   ];
 
   const filtered = useMemo(() => {
@@ -164,6 +166,23 @@ export const SchemesPage: React.FC<SchemesPageProps> = ({ schemes }) => {
             </div>
           </div>
         ))}
+
+        {filtered.length === 0 && (
+          <div className="bg-surface-container border border-outline rounded-lg p-6 text-center text-[13px] text-muted space-y-2">
+            <div>{lang === 'mr' ? 'कोणतीही योजना आढळली नाही.' : 'No schemes match your filter.'}</div>
+            <button
+              type="button"
+              onClick={() => {
+                setCategory('All');
+                setSearch('');
+                setMatchedIds(null);
+              }}
+              className="px-3 py-1 rounded-full bg-primary-container text-primary text-[12px] font-semibold"
+            >
+              {lang === 'mr' ? 'फिल्टर साफ करा' : 'Clear Filters'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Scheme Detail Modal (Plain-text Document Checklist ONLY — No Aadhaar input) */}

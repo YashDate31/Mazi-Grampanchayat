@@ -26,28 +26,12 @@ import {
 } from './seedData';
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 
-const LS_KEYS = {
-  complaints: 'mazi_gp_complaints_v1',
-  certs: 'mazi_gp_certs_v1',
-  profile: 'mazi_gp_citizen_profile_v1',
-};
+const BRIDGE_BASE = import.meta.env.VITE_LOCAL_BRIDGE_URL?.trim() || 'http://127.0.0.1:8787';
 
-function readLocal<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeLocal<T>(key: string, value: T): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
+// In-memory fallback store (used only if both Local Bridge and Supabase are unavailable)
+let memoryComplaints: Complaint[] = [...SEED_COMPLAINTS];
+let memoryCertificates: CertificateApplication[] = [...SEED_CERTIFICATES];
+let memoryProfile: CitizenProfile = { ...SEED_CITIZEN };
 
 export interface VillageSnapshot {
   village: VillageProfile;
@@ -59,84 +43,82 @@ export interface VillageSnapshot {
   finance: FinancialTransaction[];
   waste: WasteSchedule[];
   sabha: GramSabhaMeeting[];
-  isCloudConnected: boolean;
+  connectionMode: 'supabase' | 'local_bridge' | 'offline_memory';
+}
+
+async function fetchBridgeJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1800);
+  try {
+    const res = await fetch(`${BRIDGE_BASE}${path}`, { ...init, signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
-  const localComplaints = readLocal<Complaint[]>(LS_KEYS.complaints, SEED_COMPLAINTS);
-  const localCerts = readLocal<CertificateApplication[]>(LS_KEYS.certs, SEED_CERTIFICATES);
+  // 1. Supabase Cloud (when credentials configured later)
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const [vRes, cRes, tlRes, wRes, sRes, nRes, fRes, wsRes, sbRes] = await Promise.all([
+        supabase.from('village_profile').select('*').limit(1).maybeSingle(),
+        supabase.from('complaints').select('*').order('created_at', { ascending: false }),
+        supabase.from('complaint_timeline').select('*').order('created_at', { ascending: true }),
+        supabase.from('works').select('*').order('updated_at', { ascending: false }),
+        supabase.from('schemes').select('*').eq('is_active', true).order('updated_at', { ascending: false }),
+        supabase.from('notices').select('*').eq('status', 'Sent').order('created_at', { ascending: false }),
+        supabase.from('financial_transactions').select('*').order('tx_date', { ascending: false }),
+        supabase.from('waste_schedules').select('*').order('ward', { ascending: true }),
+        supabase.from('gram_sabha_meetings').select('*').order('meeting_date', { ascending: false }),
+      ]);
 
-  if (!isSupabaseConfigured || !supabase) {
-    return {
-      village: SEED_VILLAGE,
-      complaints: localComplaints,
-      works: SEED_WORKS,
-      schemes: SEED_SCHEMES,
-      notices: SEED_NOTICES,
-      certificates: localCerts,
-      finance: SEED_FINANCE,
-      waste: SEED_WASTE,
-      sabha: SEED_SABHA,
-      isCloudConnected: false,
-    };
+      const timelines = tlRes.data || [];
+      const complaints: Complaint[] = (cRes.data || []).map((c: Record<string, unknown>) => ({
+        ...(c as unknown as Complaint),
+        title_mr: (c.title_mr as string) || (c.title as string),
+        description_mr: (c.description_mr as string) || (c.description as string),
+        photo_urls: (c.photo_urls as string[]) || [],
+        timeline: timelines.filter((t: Record<string, unknown>) => t.complaint_id === c.id),
+      }));
+
+      return {
+        village: (vRes.data as VillageProfile) || SEED_VILLAGE,
+        complaints: complaints.length ? complaints : memoryComplaints,
+        works: (wRes.data as WorkItem[])?.length ? (wRes.data as WorkItem[]) : SEED_WORKS,
+        schemes: (sRes.data as Scheme[])?.length ? (sRes.data as Scheme[]) : SEED_SCHEMES,
+        notices: (nRes.data as Notice[])?.length ? (nRes.data as Notice[]) : SEED_NOTICES,
+        certificates: memoryCertificates,
+        finance: (fRes.data as FinancialTransaction[])?.length ? (fRes.data as FinancialTransaction[]) : SEED_FINANCE,
+        waste: (wsRes.data as WasteSchedule[])?.length ? (wsRes.data as WasteSchedule[]) : SEED_WASTE,
+        sabha: (sbRes.data as GramSabhaMeeting[])?.length ? (sbRes.data as GramSabhaMeeting[]) : SEED_SABHA,
+        connectionMode: 'supabase',
+      };
+    } catch {
+      // Fall through to Local Bridge
+    }
   }
 
+  // 2. Local SQLite Bridge (live two-way sync with Admin Desktop Software)
   try {
-    const [
-      vRes,
-      cRes,
-      tlRes,
-      wRes,
-      sRes,
-      nRes,
-      fRes,
-      wsRes,
-      sbRes,
-    ] = await Promise.all([
-      supabase.from('village_profile').select('*').limit(1).maybeSingle(),
-      supabase.from('complaints').select('*').order('created_at', { ascending: false }),
-      supabase.from('complaint_timeline').select('*').order('created_at', { ascending: true }),
-      supabase.from('works').select('*').order('updated_at', { ascending: false }),
-      supabase.from('schemes').select('*').eq('is_active', true).order('updated_at', { ascending: false }),
-      supabase.from('notices').select('*').eq('status', 'Sent').order('created_at', { ascending: false }),
-      supabase.from('financial_transactions').select('*').order('tx_date', { ascending: false }),
-      supabase.from('waste_schedules').select('*').order('ward', { ascending: true }),
-      supabase.from('gram_sabha_meetings').select('*').order('meeting_date', { ascending: false }),
-    ]);
-
-    const timelines = tlRes.data || [];
-    const complaints: Complaint[] = (cRes.data || []).map((c: Record<string, unknown>) => ({
-      ...(c as unknown as Complaint),
-      title_mr: (c.title_mr as string) || (c.title as string),
-      description_mr: (c.description_mr as string) || (c.description as string),
-      photo_urls: (c.photo_urls as string[]) || [],
-      timeline: timelines.filter((t: Record<string, unknown>) => t.complaint_id === c.id),
-    }));
-
-    return {
-      village: (vRes.data as VillageProfile) || SEED_VILLAGE,
-      complaints: complaints.length ? complaints : localComplaints,
-      works: (wRes.data as WorkItem[])?.length ? (wRes.data as WorkItem[]) : SEED_WORKS,
-      schemes: (sRes.data as Scheme[])?.length ? (sRes.data as Scheme[]) : SEED_SCHEMES,
-      notices: (nRes.data as Notice[])?.length ? (nRes.data as Notice[]) : SEED_NOTICES,
-      certificates: localCerts,
-      finance: (fRes.data as FinancialTransaction[])?.length ? (fRes.data as FinancialTransaction[]) : SEED_FINANCE,
-      waste: (wsRes.data as WasteSchedule[])?.length ? (wsRes.data as WasteSchedule[]) : SEED_WASTE,
-      sabha: (sbRes.data as GramSabhaMeeting[])?.length ? (sbRes.data as GramSabhaMeeting[]) : SEED_SABHA,
-      isCloudConnected: true,
-    };
+    const data = await fetchBridgeJson<Omit<VillageSnapshot, 'connectionMode'>>('/api/snapshot');
+    memoryComplaints = data.complaints;
+    memoryCertificates = data.certificates;
+    return { ...data, connectionMode: 'local_bridge' };
   } catch {
+    // 3. In-memory fallback (unit tests or standalone preview)
     return {
       village: SEED_VILLAGE,
-      complaints: localComplaints,
+      complaints: memoryComplaints,
       works: SEED_WORKS,
       schemes: SEED_SCHEMES,
       notices: SEED_NOTICES,
-      certificates: localCerts,
+      certificates: memoryCertificates,
       finance: SEED_FINANCE,
       waste: SEED_WASTE,
       sabha: SEED_SABHA,
-      isCloudConnected: false,
+      connectionMode: 'offline_memory',
     };
   }
 }
@@ -152,21 +134,43 @@ export async function createCitizenComplaint(input: {
   photoDataUrl?: string;
   lang: LangCode;
 }): Promise<Complaint> {
-  const existing = readLocal<Complaint[]>(LS_KEYS.complaints, SEED_COMPLAINTS);
-  const seq = 488 + existing.length;
+  // Try Local SQLite Bridge first so Admin Desktop receives it immediately
+  try {
+    const created = await fetchBridgeJson<Complaint>('/api/complaints', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        citizen_name: input.citizen_name,
+        citizen_phone: input.citizen_phone,
+        ward: input.ward,
+        location_text: input.location_text || `वॉर्ड ${input.ward}`,
+        category: input.category,
+        title: input.title,
+        description: input.description,
+        photo_urls: input.photoDataUrl ? [input.photoDataUrl] : [],
+        lang: input.lang,
+      }),
+    });
+    memoryComplaints = [created, ...memoryComplaints];
+    return created;
+  } catch {
+    // Fallback to in-memory or Supabase
+  }
+
+  const seq = 488 + memoryComplaints.length;
   const now = new Date().toISOString();
   const sla = new Date(Date.now() + 3 * 86400000).toISOString();
-  const id = crypto.randomUUID ? crypto.randomUUID() : `cmp-${Date.now()}`;
+  const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `cmp-${Date.now()}`;
 
   const deptMap: Record<ComplaintCategory, string> = {
-    'Water Supply': 'पाणीपुरवठा विभाग (Water Dept.)',
-    'Street Light': 'विद्युत विभाग (Electricity Dept.)',
-    Road: 'रस्ते विभाग (Road Dept.)',
-    Sanitation: 'स्वच्छता विभाग (Sanitation)',
-    Drainage: 'ग्रामसेवक (Drainage)',
-    Environment: 'वन व पर्यावरण (Forestry)',
-    'Animal Control': 'पशु नियंत्रण (Animal Control)',
-    Other: 'ग्रामपंचायत कार्यालय',
+    'Water Supply': 'Water Dept.',
+    'Street Light': 'Electricity Dept.',
+    Road: 'Road Dept.',
+    Sanitation: 'Sanitation Worker',
+    Drainage: 'Gram Sevak',
+    Environment: 'Forestry Dept.',
+    'Animal Control': 'Animal Control',
+    Other: 'Gram Sevak',
   };
 
   const newComplaint: Complaint = {
@@ -196,85 +200,88 @@ export async function createCitizenComplaint(input: {
         status: 'Pending',
         stage_title_en: 'Complaint Registered',
         stage_title_mr: 'तक्रार नोंदवली',
-        note: 'नागरिक वेब ॲपद्वारे तक्रार यशस्वीपणे नोंदवली.',
+        note: 'नागरिक वेब ॲपद्वारे तक्रार नोंदवली.',
         actor_name: input.citizen_name,
         created_at: now,
       },
     ],
   };
 
-  writeLocal(LS_KEYS.complaints, [newComplaint, ...existing]);
+  memoryComplaints = [newComplaint, ...memoryComplaints];
 
   if (isSupabaseConfigured && supabase) {
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       if (sessionData.session) {
         await supabase.from('complaints').insert({
-          id: newComplaint.id,
-          ticket_number: newComplaint.ticket_number,
-          citizen_name: newComplaint.citizen_name,
-          citizen_phone: newComplaint.citizen_phone,
-          citizen_preferred_lang: newComplaint.citizen_preferred_lang,
-          ward: newComplaint.ward,
-          location_text: newComplaint.location_text,
-          category: newComplaint.category,
-          title: newComplaint.title,
-          title_mr: newComplaint.title_mr,
-          description: newComplaint.description,
-          description_mr: newComplaint.description_mr,
-          photo_urls: newComplaint.photo_urls,
-          priority: newComplaint.priority,
-          status: newComplaint.status,
-          assigned_department: newComplaint.assigned_department,
-          sla_deadline: newComplaint.sla_deadline,
+          ...newComplaint,
           source_channel: 'web',
         });
       }
     } catch {
-      // Saved locally as resilient offline fallback
+      // Ignore offline
     }
   }
-
   return newComplaint;
 }
 
-export function saveComplaintFeedback(complaintId: string, rating: number, feedback: string): Complaint[] {
-  const list = readLocal<Complaint[]>(LS_KEYS.complaints, SEED_COMPLAINTS);
-  const updated = list.map((c) =>
+export async function saveComplaintFeedback(
+  complaintId: string,
+  rating: number,
+  feedback: string
+): Promise<Complaint[]> {
+  try {
+    await fetchBridgeJson(`/api/complaints/${complaintId}/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating, feedback }),
+    });
+  } catch {
+    // Update in-memory
+  }
+  memoryComplaints = memoryComplaints.map((c) =>
     c.id === complaintId ? { ...c, citizen_rating: rating, citizen_feedback: feedback } : c
   );
-  writeLocal(LS_KEYS.complaints, updated);
-  return updated;
+  return memoryComplaints;
 }
 
-export function createCertificateRequest(input: {
+export async function createCertificateRequest(input: {
   applicant_name: string;
   applicant_phone: string;
   ward: number;
   certificate_type: string;
   docs: string[];
-}): CertificateApplication {
-  const existing = readLocal<CertificateApplication[]>(LS_KEYS.certs, SEED_CERTIFICATES);
-  const item: CertificateApplication = {
-    id: `cert-${Date.now()}`,
-    application_no: `CERT${new Date().getFullYear()}-${124 + existing.length}`,
-    applicant_name: input.applicant_name,
-    applicant_phone: input.applicant_phone,
-    ward: input.ward,
-    certificate_type: input.certificate_type,
-    submitted_doc_checklist: input.docs,
-    status: 'Pending',
-    remarks: 'ऑनलाइन अर्ज प्राप्त — तपासणी प्रलंबित',
-    applied_at: new Date().toISOString(),
-  };
-  writeLocal(LS_KEYS.certs, [item, ...existing]);
-  return item;
+}): Promise<CertificateApplication> {
+  try {
+    const created = await fetchBridgeJson<CertificateApplication>('/api/certificates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    memoryCertificates = [created, ...memoryCertificates];
+    return created;
+  } catch {
+    const item: CertificateApplication = {
+      id: `cert-${Date.now()}`,
+      application_no: `CERT${new Date().getFullYear()}-${124 + memoryCertificates.length}`,
+      applicant_name: input.applicant_name,
+      applicant_phone: input.applicant_phone,
+      ward: input.ward,
+      certificate_type: input.certificate_type,
+      submitted_doc_checklist: input.docs,
+      status: 'Pending',
+      remarks: 'ऑनलाइन अर्ज प्राप्त — तपासणी प्रलंबित',
+      applied_at: new Date().toISOString(),
+    };
+    memoryCertificates = [item, ...memoryCertificates];
+    return item;
+  }
 }
 
 export function getCitizenProfile(): CitizenProfile {
-  return readLocal<CitizenProfile>(LS_KEYS.profile, SEED_CITIZEN);
+  return memoryProfile;
 }
 
 export function saveCitizenProfile(profile: CitizenProfile): void {
-  writeLocal(LS_KEYS.profile, profile);
+  memoryProfile = { ...profile };
 }

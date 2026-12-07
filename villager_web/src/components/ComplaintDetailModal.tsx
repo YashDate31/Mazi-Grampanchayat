@@ -6,7 +6,7 @@ import { StatusPill } from './StatusPill';
 interface ComplaintDetailModalProps {
   complaint: Complaint | null;
   onClose: () => void;
-  onSubmitFeedback: (complaintId: string, rating: number, feedback: string) => void;
+  onSubmitFeedback: (complaintId: string, rating: number, feedback: string) => Promise<void> | void;
 }
 
 export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
@@ -21,25 +21,40 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
 
   if (!complaint) return null;
 
+  const timelineEntries = complaint.timeline || [];
+  const hasAssignedStage = timelineEntries.length > 1 || Boolean(complaint.assigned_department);
+  const isInProgressOrDone =
+    complaint.status === 'In Progress' || complaint.status === 'Resolved' || complaint.status === 'Rejected';
+  const isFinalDone = complaint.status === 'Resolved' || complaint.status === 'Rejected';
+
   const stages = [
-    { key: 'registered', mr: 'तक्रार नोंदवली', en: 'Complaint Registered', done: true },
+    {
+      key: 'registered',
+      mr: 'तक्रार नोंदवली',
+      en: 'Complaint Registered',
+      note: timelineEntries[0]?.note || `${complaint.created_at.slice(0, 10)}`,
+      done: true,
+    },
     {
       key: 'assigned',
       mr: 'विभागाकडे पाठवली',
       en: 'Forwarded to Department',
-      done: true,
+      note: complaint.assigned_department,
+      done: hasAssignedStage,
     },
     {
       key: 'progress',
       mr: 'काम सुरू झाले',
       en: 'Work Started',
-      done: complaint.status === 'In Progress' || complaint.status === 'Resolved',
+      note: timelineEntries.find((e) => e.status === 'In Progress')?.note || '',
+      done: isInProgressOrDone,
     },
     {
       key: 'resolved',
-      mr: 'काम पूर्ण',
-      en: 'Work Completed',
-      done: complaint.status === 'Resolved',
+      mr: complaint.status === 'Rejected' ? 'तक्रार नाकारली / बंद' : 'काम पूर्ण',
+      en: complaint.status === 'Rejected' ? 'Closed / Rejected' : 'Work Completed',
+      note: timelineEntries.find((e) => e.status === 'Resolved' || e.status === 'Rejected')?.note || '',
+      done: isFinalDone,
     },
   ];
 
@@ -57,7 +72,6 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
         </div>
 
         <div className="p-4 overflow-y-auto space-y-3">
-          {/* Header Info */}
           <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-1.5">
             <div className="text-[12px] font-metric text-muted">{complaint.ticket_number}</div>
             <h3 className="text-[16px] font-bold text-on-surface">
@@ -73,7 +87,6 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
             </div>
           </div>
 
-          {/* Description */}
           <div className="bg-surface-container border border-outline rounded-lg p-3.5">
             <h4 className="text-[13px] font-bold text-on-surface mb-1">{t('complaintDesc')}</h4>
             <p className="text-[13px] text-on-surface-variant leading-relaxed">
@@ -88,7 +101,6 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
             )}
           </div>
 
-          {/* Vertical 4-Step Progress Timeline */}
           <div className="bg-surface-container border border-outline rounded-lg p-3.5">
             <h4 className="text-[13px] font-bold text-on-surface mb-3">{t('complaintTimeline')}</h4>
             <div className="space-y-3">
@@ -96,27 +108,27 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
                 <div key={st.key} className="flex items-start gap-3">
                   <div className="flex flex-col items-center">
                     <div
-                      className={`w-6 h-6 rounded-full flex items-center justify-center text-[14px] ${
+                      className={`w-6 h-6 rounded-full flex items-center justify-center text-[13px] ${
                         st.done ? 'bg-primary text-on-primary' : 'bg-surface border border-outline-variant text-muted'
                       }`}
                     >
                       {st.done ? '✓' : idx + 1}
                     </div>
                     {idx < stages.length - 1 && (
-                      <div className={`w-0.5 h-5 ${st.done ? 'bg-primary' : 'bg-outline'}`} />
+                      <div className={`w-0.5 h-6 ${st.done ? 'bg-primary' : 'bg-outline'}`} />
                     )}
                   </div>
                   <div className="pt-0.5">
                     <div className={`text-[13px] font-semibold ${st.done ? 'text-on-surface' : 'text-muted'}`}>
                       {lang === 'mr' ? st.mr : st.en}
                     </div>
+                    {st.note && <div className="text-[11.5px] text-on-surface-variant">{st.note}</div>}
                   </div>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Assigned Dept Contact */}
           <div className="bg-surface-container border border-outline rounded-lg p-3.5 flex items-center justify-between gap-2">
             <div>
               <div className="text-[11px] text-muted">{t('relatedDept')}</div>
@@ -131,12 +143,11 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
             </a>
           </div>
 
-          {/* Citizen Feedback */}
           <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2">
             <h4 className="text-[13px] font-bold text-on-surface">{t('giveFeedback')}</h4>
             {feedbackSaved || complaint.citizen_rating ? (
               <div className="text-[13px] text-success font-semibold">
-                ★ {complaint.citizen_rating || rating}/5 — {lang === 'mr' ? 'अभिप्राय नोंदवला!' : 'Feedback saved!'}
+                ★ {complaint.citizen_rating || rating}/5 — {complaint.citizen_feedback || (lang === 'mr' ? 'अभिप्राय नोंदवला!' : 'Feedback saved!')}
               </div>
             ) : (
               <>
@@ -163,8 +174,9 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      onSubmitFeedback(complaint.id, rating, feedback);
-                      setFeedbackSaved(true);
+                      void Promise.resolve(onSubmitFeedback(complaint.id, rating, feedback)).then(() =>
+                        setFeedbackSaved(true)
+                      );
                     }}
                     className="px-3 py-1.5 rounded-md bg-primary text-on-primary text-[12px] font-semibold"
                   >

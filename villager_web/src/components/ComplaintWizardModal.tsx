@@ -33,6 +33,7 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
   const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(undefined);
   const [createdTicket, setCreatedTicket] = useState<Complaint | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   if (!open) return null;
 
@@ -44,8 +45,39 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
     reader.readAsDataURL(file);
   };
 
+  const handleDetectGps = () => {
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setLocationText(
+            `${lang === 'mr' ? 'अवसरी खुर्द, वॉर्ड' : 'Awasari Khurd, Ward'} ${ward} (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
+          );
+        },
+        () => {
+          setLocationText(`${lang === 'mr' ? 'अवसरी खुर्द, वॉर्ड' : 'Awasari Khurd, Ward'} ${ward}`);
+        },
+        { timeout: 3000 }
+      );
+    } else {
+      setLocationText(`${lang === 'mr' ? 'अवसरी खुर्द, वॉर्ड' : 'Awasari Khurd, Ward'} ${ward}`);
+    }
+  };
+
+  const handleNext = () => {
+    setErrorMsg('');
+    if (step === 2 && !description.trim()) {
+      setErrorMsg(lang === 'mr' ? 'कृपया समस्येचे वर्णन लिहा.' : 'Please enter a brief description.');
+      return;
+    }
+    setStep((s) => (s === 1 ? 2 : 3));
+  };
+
   const handleSubmit = async () => {
-    if (!description.trim() || !citizenName.trim() || !citizenPhone.trim()) return;
+    setErrorMsg('');
+    if (!citizenName.trim() || !citizenPhone.trim()) {
+      setErrorMsg(lang === 'mr' ? 'कृपया नाव आणि मोबाईल नंबर भरा.' : 'Please enter your name and phone number.');
+      return;
+    }
     setSubmitting(true);
     const created = await createCitizenComplaint({
       citizen_name: citizenName.trim(),
@@ -68,8 +100,10 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
     setStep(1);
     setTitle('');
     setDescription('');
+    setLocationText('');
     setPhotoDataUrl(undefined);
     setCreatedTicket(null);
+    setErrorMsg('');
     onClose();
   };
 
@@ -89,7 +123,6 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
           </button>
         </div>
 
-        {/* 3-Step Indicator */}
         {step < 4 && (
           <div className="px-4 py-2.5 bg-surface border-b border-outline grid grid-cols-3 gap-2 text-center text-[12px] font-semibold">
             {[
@@ -157,9 +190,19 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
                 </select>
               </div>
               <div>
-                <label className="block text-[12px] font-semibold text-on-surface-variant mb-1">
-                  {lang === 'mr' ? 'ठिकाण / जवळची खूण' : 'Location / Landmark'}
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[12px] font-semibold text-on-surface-variant">
+                    {lang === 'mr' ? 'ठिकाण / जवळची खूण' : 'Location / Landmark'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleDetectGps}
+                    className="text-[11.5px] text-primary font-semibold inline-flex items-center gap-0.5"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">my_location</span>
+                    {lang === 'mr' ? 'GPS लोकेशन' : 'Detect GPS'}
+                  </button>
+                </div>
                 <input
                   type="text"
                   value={locationText}
@@ -200,7 +243,10 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
                   rows={3}
                   maxLength={500}
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    if (errorMsg) setErrorMsg('');
+                  }}
                   placeholder={lang === 'mr' ? 'समस्येची सविस्तर माहिती लिहा...' : 'Describe the issue clearly...'}
                   className="w-full rounded-md border-outline text-[14px]"
                 />
@@ -237,19 +283,26 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
                 <label className="block text-[12px] font-semibold text-on-surface-variant mb-1">
                   {lang === 'mr' ? 'फोटो अपलोड करा (ऐच्छिक)' : 'Attach Field Photo (Optional)'}
                 </label>
-                <label className="flex flex-col items-center justify-center p-4 rounded-lg border-2 border-dashed border-outline-variant bg-surface cursor-pointer">
-                  <span className="material-symbols-outlined text-primary text-[28px]">add_a_photo</span>
-                  <span className="text-[12px] text-on-surface-variant mt-1">
-                    {photoDataUrl
-                      ? lang === 'mr'
-                        ? 'फोटो निवडला आहे ✓'
-                        : 'Photo attached ✓'
-                      : lang === 'mr'
-                      ? 'कॅमेरा किंवा गॅलरीतून फोटो निवडा'
-                      : 'Choose photo from camera or gallery'}
-                  </span>
-                  <input type="file" accept="image/*" onChange={handlePhotoChange} className="hidden" />
-                </label>
+                {photoDataUrl ? (
+                  <div className="relative rounded-lg overflow-hidden border border-outline">
+                    <img src={photoDataUrl} alt="Preview" className="w-full h-36 object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setPhotoDataUrl(undefined)}
+                      className="absolute top-2 right-2 px-2.5 py-1 rounded-full bg-black/60 text-white text-[11px] font-semibold"
+                    >
+                      {lang === 'mr' ? 'काढा' : 'Remove'}
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex flex-col items-center justify-center p-4 rounded-lg border-2 border-dashed border-outline-variant bg-surface cursor-pointer">
+                    <span className="material-symbols-outlined text-primary text-[28px]">add_a_photo</span>
+                    <span className="text-[12px] text-on-surface-variant mt-1">
+                      {lang === 'mr' ? 'कॅमेरा किंवा गॅलरीतून फोटो निवडा' : 'Choose photo from camera or gallery'}
+                    </span>
+                    <input type="file" accept="image/*" onChange={handlePhotoChange} className="hidden" />
+                  </label>
+                )}
               </div>
             </div>
           )}
@@ -264,8 +317,8 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
               </h3>
               <p className="text-[13px] text-on-surface-variant">
                 {lang === 'mr'
-                  ? 'तुमची तक्रार यशस्वीपणे नोंदवली गेली आहे. SMS द्वारे अपडेट मिळेल.'
-                  : 'Your complaint has been logged and assigned for action.'}
+                  ? 'तुमची तक्रार थेट ग्रामपंचायत डॅशबोर्डवर पाठवली गेली आहे.'
+                  : 'Your complaint is now live on the Panchayat Admin Dashboard.'}
               </p>
               <div className="bg-surface border border-outline rounded-lg p-3 text-left text-[13px] space-y-1">
                 <div>
@@ -286,6 +339,12 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
               </button>
             </div>
           )}
+
+          {errorMsg && (
+            <div className="rounded-md bg-error-container text-error px-3 py-2 text-[12.5px] font-semibold">
+              {errorMsg}
+            </div>
+          )}
         </div>
 
         {step < 4 && (
@@ -293,7 +352,10 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
             {step > 1 && (
               <button
                 type="button"
-                onClick={() => setStep((s) => (s === 3 ? 2 : 1))}
+                onClick={() => {
+                  setErrorMsg('');
+                  setStep((s) => (s === 3 ? 2 : 1));
+                }}
                 className="flex-1 py-2.5 rounded-md border border-outline text-on-surface font-semibold text-[14px]"
               >
                 {t('back')}
@@ -302,10 +364,7 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
             {step < 3 ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (step === 2 && !description.trim()) return;
-                  setStep((s) => (s === 1 ? 2 : 3));
-                }}
+                onClick={handleNext}
                 className="flex-1 py-2.5 rounded-md bg-primary text-on-primary font-semibold text-[14px]"
               >
                 {t('next')} →

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppShell } from './components/AppShell';
 import { GramMitraDrawer } from './components/GramMitraDrawer';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
@@ -14,7 +14,7 @@ import {
   WorksFinancePage,
 } from './pages/SecondaryPages';
 import { ServicesPage } from './pages/ServicesPage';
-import { loadVillageSnapshot, type VillageSnapshot } from './services/dataService';
+import { getCitizenProfile, loadVillageSnapshot, type VillageSnapshot } from './services/dataService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 import type { AppRoute } from './types/database';
 
@@ -24,25 +24,50 @@ const VillagerAppInner: React.FC = () => {
   const [searchSeed, setSearchSeed] = useState('');
   const [mitraOpen, setMitraOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<VillageSnapshot | null>(null);
+  const lastSigRef = useRef('');
 
   useEffect(() => {
-    void loadVillageSnapshot().then(setSnapshot);
+    const applyIfChanged = (next: VillageSnapshot) => {
+      const sig = JSON.stringify({
+        c: next.complaints.map((x) => [x.id, x.status, x.updated_at, x.citizen_rating]),
+        w: next.works.map((x) => [x.id, x.progress_percent, x.status]),
+        n: next.notices.map((x) => x.id),
+        s: next.schemes.map((x) => [x.id, x.is_active]),
+        cert: next.certificates.map((x) => [x.id, x.status]),
+        f: next.finance.length,
+        sb: next.sabha.map((x) => [x.id, x.is_past]),
+        ws: next.waste.map((x) => [x.id, x.status]),
+        m: next.connectionMode,
+      });
+      if (sig !== lastSigRef.current) {
+        lastSigRef.current = sig;
+        setSnapshot(next);
+      }
+    };
 
-    // Live sync from Admin Desktop software via Supabase Realtime when connected
+    void loadVillageSnapshot().then(applyIfChanged);
+
+    // Live polling against Local Bridge (every 2.5s) when not using Supabase Realtime
+    const pollTimer = !isSupabaseConfigured
+      ? window.setInterval(() => {
+          void loadVillageSnapshot().then(applyIfChanged);
+        }, 2500)
+      : undefined;
+
     if (isSupabaseConfigured && supabase) {
       const channel = supabase
         .channel('mazi-gp-villager-sync')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'complaints' }, () => {
-          void loadVillageSnapshot().then(setSnapshot);
+          void loadVillageSnapshot().then(applyIfChanged);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, () => {
-          void loadVillageSnapshot().then(setSnapshot);
+          void loadVillageSnapshot().then(applyIfChanged);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'works' }, () => {
-          void loadVillageSnapshot().then(setSnapshot);
+          void loadVillageSnapshot().then(applyIfChanged);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'schemes' }, () => {
-          void loadVillageSnapshot().then(setSnapshot);
+          void loadVillageSnapshot().then(applyIfChanged);
         })
         .subscribe();
 
@@ -50,7 +75,10 @@ const VillagerAppInner: React.FC = () => {
         void supabase?.removeChannel(channel);
       };
     }
-    return undefined;
+
+    return () => {
+      if (pollTimer) window.clearInterval(pollTimer);
+    };
   }, []);
 
   if (!snapshot) {
@@ -62,6 +90,13 @@ const VillagerAppInner: React.FC = () => {
   }
 
   const villageName = lang === 'mr' ? snapshot.village.village_name_mr : snapshot.village.village_name_en;
+  const citizenPhone = getCitizenProfile().phone.replace(/\D/g, '').slice(-10);
+  const myComplaintsCount = snapshot.complaints.filter((c) =>
+    c.citizen_phone.replace(/\D/g, '').endsWith(citizenPhone)
+  ).length;
+  const myCertsCount = snapshot.certificates.filter((c) =>
+    c.applicant_phone.replace(/\D/g, '').endsWith(citizenPhone)
+  ).length;
 
   const handleHomeSearch = (query: string) => {
     const q = query.trim().toLowerCase();
@@ -126,9 +161,9 @@ const VillagerAppInner: React.FC = () => {
       {route === 'waste' && <WastePage schedules={snapshot.waste} />}
       {route === 'profile' && (
         <ProfilePage
-          myComplaintsCount={snapshot.complaints.length}
-          myCertificatesCount={snapshot.certificates.length}
-          isCloudConnected={snapshot.isCloudConnected}
+          myComplaintsCount={myComplaintsCount}
+          myCertificatesCount={myCertsCount}
+          connectionMode={snapshot.connectionMode}
         />
       )}
 

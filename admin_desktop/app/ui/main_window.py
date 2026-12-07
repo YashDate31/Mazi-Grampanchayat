@@ -120,12 +120,30 @@ class MainWindow(QMainWindow):
         self.topbar.search_submitted.connect(self._on_global_search)
         self.topbar.notifications_clicked.connect(self._show_overdue_alert)
 
+        self._last_db_token = self.analytics_repo.db_change_token()
+        self._watch_timer = QTimer(self)
+        self._watch_timer.timeout.connect(self._check_external_updates)
+        self._watch_timer.start(3000)
+
         self._sync_timer = QTimer(self)
         self._sync_timer.timeout.connect(self.run_sync)
         self._sync_timer.start(30000)
 
         self._refresh_bell()
         self.run_sync()
+
+    def _check_external_updates(self) -> None:
+        token = self.analytics_repo.db_change_token()
+        if token != self._last_db_token:
+            self._last_db_token = token
+            self._refresh_bell()
+            current = self.stack.currentWidget()
+            if hasattr(current, "refresh"):
+                current.refresh()  # type: ignore[attr-defined]
+            dash = self.views.get("dashboard")
+            if dash and dash is not current and hasattr(dash, "refresh"):
+                dash.refresh()  # type: ignore[attr-defined]
+            self.show_toast("Live update received from Villager Web Portal.", "info")
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

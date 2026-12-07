@@ -20,17 +20,15 @@ export const GramMitraDrawer: React.FC<GramMitraDrawerProps> = ({ open, onClose,
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [listening, setListening] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      role: 'bot',
-      text:
-        lang === 'mr'
-          ? 'नमस्कार! मी ग्राम मित्र AI आहे. तक्रार क्रमांक (उदा. 0487), सरकारी योजना, पाणीपुरवठा सूचना किंवा गावातील विकासकामांबद्दल विचारा.'
-          : 'Namaskar! I am Gram Mitra AI. Ask me about complaint ticket status (e.g. 0487), welfare schemes, water notices, or village works.',
-    },
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
 
   if (!open) return null;
+
+  const welcomeText =
+    lang === 'mr'
+      ? 'नमस्कार! मी ग्राम मित्र AI आहे. तक्रार क्रमांक (उदा. 0487), सरकारी योजना, पाणीपुरवठा सूचना किंवा गावातील विकासकामांबद्दल विचारा.'
+      : 'Namaskar! I am Gram Mitra AI. Ask me about complaint ticket status (e.g. 0487), welfare schemes, water notices, or village works.';
+  const displayedMessages = messages.length ? messages : [{ role: 'bot' as const, text: welcomeText }];
 
   const sendQuery = async (text: string) => {
     const q = text.trim();
@@ -89,7 +87,7 @@ export const GramMitraDrawer: React.FC<GramMitraDrawerProps> = ({ open, onClose,
 
         {/* Chat History */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {messages.map((m, idx) => (
+          {displayedMessages.map((m, idx) => (
             <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div
                 className={`max-w-[85%] rounded-lg px-3.5 py-2.5 text-[13.5px] whitespace-pre-line ${

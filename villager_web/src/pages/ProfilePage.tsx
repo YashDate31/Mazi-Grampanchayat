@@ -6,13 +6,13 @@ import type { CitizenProfile } from '../types/database';
 interface ProfilePageProps {
   myComplaintsCount: number;
   myCertificatesCount: number;
-  isCloudConnected: boolean;
+  connectionMode: 'supabase' | 'local_bridge' | 'offline_memory';
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({
   myComplaintsCount,
   myCertificatesCount,
-  isCloudConnected,
+  connectionMode,
 }) => {
   const { lang, setLang, t } = useLanguage();
   const [profile, setProfile] = useState<CitizenProfile>(() => getCitizenProfile());
@@ -26,11 +26,21 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     setTimeout(() => setSavedToast(false), 2000);
   };
 
+  const syncLabel =
+    connectionMode === 'supabase'
+      ? 'Supabase Live'
+      : connectionMode === 'local_bridge'
+      ? lang === 'mr'
+        ? 'ग्रामपंचायत सर्व्हरशी थेट जोडलेले ✓'
+        : 'Live Connected to Admin Software ✓'
+      : lang === 'mr'
+      ? 'स्टँडअलोन डेमो मोड'
+      : 'Standalone Demo Mode';
+
   return (
     <div className="p-4 flex flex-col gap-3">
       <h1 className="text-[20px] font-bold text-on-surface">{t('profileTitle')}</h1>
 
-      {/* Profile Header Card */}
       <div className="bg-surface-container border border-outline rounded-lg p-4 flex items-center gap-3.5">
         <div className="w-14 h-14 rounded-full bg-primary text-on-primary flex items-center justify-center text-[22px] font-bold shrink-0">
           {profile.full_name.slice(0, 1)}
@@ -46,7 +56,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </div>
       </div>
 
-      {/* Stats */}
       <div className="grid grid-cols-2 gap-3">
         <div className="bg-surface-container border border-outline rounded-lg p-3 text-center">
           <div className="text-[20px] font-metric font-bold text-primary">{myComplaintsCount}</div>
@@ -58,7 +67,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </div>
       </div>
 
-      {/* Editable Citizen Info */}
       <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2.5">
         <div className="text-[13px] font-bold text-on-surface">
           {lang === 'mr' ? 'नागरिक माहिती (अद्ययावत करा)' : 'Citizen Details'}
@@ -90,7 +98,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </div>
       </div>
 
-      {/* Language & SMS Preferences */}
       <div className="bg-surface-container border border-outline rounded-lg divide-y divide-outline">
         <div className="p-3.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -134,14 +141,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
 
         <div className="p-3.5 flex items-center justify-between gap-2 text-[13px]">
           <span className="text-on-surface-variant font-medium">{t('syncModeLabel')}</span>
-          <span className={`font-semibold ${isCloudConnected ? 'text-success' : 'text-warning'}`}>
-            {isCloudConnected
-              ? lang === 'mr'
-                ? 'Supabase Live सिंक'
-                : 'Supabase Live Sync'
-              : lang === 'mr'
-              ? '₹0 ऑफलाइन डेमो मोड'
-              : '₹0 Offline Demo Mode'}
+          <span className={`font-semibold ${connectionMode === 'offline_memory' ? 'text-warning' : 'text-success'}`}>
+            {syncLabel}
           </span>
         </div>
       </div>

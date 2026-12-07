@@ -106,7 +106,7 @@ class SettingsView(QWidget):
 
         self.sync_info = QLabel()
         sys_form.addRow("AI Provider:", QLabel(self.ai_service.provider_name))
-        sys_form.addRow("Supabase Cloud:", QLabel("Configured" if self.settings.has_supabase else "Offline Demo Mode (₹0)"))
+        sys_form.addRow("Supabase Cloud:", QLabel("Configured" if self.settings.has_supabase else "Local Live Bridge (http://127.0.0.1:8787)"))
         sys_form.addRow("SMS Adapter:", self.sms_combo)
         sys_form.addRow("Sync Queue:", self.sync_info)
         sys_lay.addLayout(sys_form)

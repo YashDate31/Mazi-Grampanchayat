@@ -347,13 +347,15 @@ class DashboardView(QWidget):
         self.kpi_works.update_data(
             self.translator.tr("ongoing_works"),
             str(wrk["Ongoing"]),
-            f"<span style='color:#D97706;'>●</span> {wrk['Ongoing']} In Progress &nbsp; "
-            f"<span style='color:#16A34A;'>●</span> {wrk['Completed']} Completed",
+            f"<span style='color:#D97706;'>●</span> {wrk.get('InProgress', wrk['Ongoing'])} Active &nbsp; "
+            f"<span style='color:#DC2626;'>●</span> {wrk['Delayed']} Delayed &nbsp; "
+            f"<span style='color:#16A34A;'>●</span> {wrk['Completed']} Done",
         )
         self.kpi_meetings.update_data(
             self.translator.tr("upcoming_meetings"),
             str(snap["meetings_upcoming"]),
-            "<span style='color:#2563EB;'>●</span> 1 Gram Sabha &nbsp; <span style='color:#7C3AED;'>●</span> Scheduled",
+            f"<span style='color:#2563EB;'>●</span> {snap.get('meetings_sabha', 0)} Gram Sabha &nbsp; "
+            f"<span style='color:#7C3AED;'>●</span> {snap.get('meetings_committee', 0)} Committee",
         )
 
         self.act_title.setText(self.translator.tr("recent_activities"))
@@ -431,13 +433,14 @@ class DashboardView(QWidget):
         thumb.setFixedSize(46, 40)
         thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
         thumb.setStyleSheet("background-color: #F1F5F9; border: 1px solid #E2E8F0; border-radius: 8px;")
+        from app.ui.components.photo_lightbox import pixmap_from_src
         photos = []
         if w.get("photo_urls_json"):
             import json
             photos = json.loads(w["photo_urls_json"])
-        if photos and Path(photos[0]).exists():
-            pix = QPixmap(photos[0]).scaled(46, 40, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
-            thumb.setPixmap(pix)
+        pix = pixmap_from_src(photos[0]) if photos else None
+        if pix:
+            thumb.setPixmap(pix.scaled(46, 40, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
         else:
             thumb.setPixmap(get_icon_pixmap("works", "#1B7F4C", 18))
         lay.addWidget(thumb)

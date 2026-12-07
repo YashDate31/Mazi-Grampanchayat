@@ -184,4 +184,39 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
     translator.set_language("en")
     win.close()
     qt_app.processEvents()
+
+    # 8. Local Sync Bridge API (Villager Web <-> Admin SQLite)
+    from fastapi.testclient import TestClient
+    from app.services.local_bridge import create_bridge_app
+
+    client = TestClient(create_bridge_app(db))
+    assert client.get("/api/health").json()["ok"] is True
+    snap_res = client.get("/api/snapshot").json()
+    assert len(snap_res["complaints"]) >= 7
+    assert len(snap_res["works"]) >= 6
+
+    web_cmp = client.post("/api/complaints", json={
+        "citizen_name": "Web Villager",
+        "citizen_phone": "+91 9800001111",
+        "ward": 2,
+        "location_text": "Near Market",
+        "category": "Water Supply",
+        "title": "Tap leaking",
+        "description": "Main tap pipe leaking",
+        "lang": "mr",
+    }).json()
+    assert web_cmp["ticket_number"].startswith("#GP")
+    fb_res = client.post(f"/api/complaints/{web_cmp['id']}/feedback", json={"rating": 5, "feedback": "Fast!"})
+    assert fb_res.json()["citizen_rating"] == 5
+
+    web_cert = client.post("/api/certificates", json={
+        "applicant_name": "Web Citizen",
+        "applicant_phone": "+91 9800001111",
+        "ward": 2,
+        "certificate_type": "Birth Certificate",
+        "docs": ["Hospital Slip"],
+    })
+    assert web_cert.status_code == 200
+    assert "application_no" in web_cert.json()
+
     db.close()

@@ -34,7 +34,7 @@ from app.i18n.translator import Translator
 from app.services.ai.base import AIService
 from app.services.sms.sms_service import SMSService
 from app.ui.components.kpi_card import KpiCard
-from app.ui.components.photo_lightbox import PhotoLightbox
+from app.ui.components.photo_lightbox import PhotoLightbox, pixmap_from_src
 from app.ui.components.status_badge import badge_cell
 
 
@@ -245,6 +245,23 @@ class ComplaintDetailDialog(QDialog):
             ai_box.setWordWrap(True)
             ai_box.setStyleSheet("background:#EFF6FF; color:#1E3A8A; border-radius:8px; padding:8px; font-size:12px;")
             root.addWidget(ai_box)
+
+        photos = row.get("photo_urls") or []
+        if photos:
+            pix = pixmap_from_src(photos[0])
+            if pix:
+                ph_lbl = QLabel()
+                ph_lbl.setPixmap(pix.scaled(220, 120, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                ph_lbl.setStyleSheet("border:1px solid #E2E8F0; border-radius:8px; padding:4px; background:#F8FAFC;")
+                root.addWidget(ph_lbl)
+
+        if row.get("citizen_rating"):
+            stars = "★" * int(row["citizen_rating"])
+            fb = row.get("citizen_feedback") or "No written feedback"
+            fb_box = QLabel(f"<b>Citizen Feedback:</b> {stars} ({row['citizen_rating']}/5) — {fb}")
+            fb_box.setWordWrap(True)
+            fb_box.setStyleSheet("background:#F0FDF4; color:#15803D; border-radius:8px; padding:8px; font-size:12px;")
+            root.addWidget(fb_box)
 
         form = QFormLayout()
         self.status_in = QComboBox()
@@ -481,7 +498,8 @@ class ComplaintsView(QWidget):
             self.table.setItem(i, 3, QTableWidgetItem(f"Ward {row['ward']}"))
 
             photos = row.get("photo_urls") or []
-            if photos and Path(photos[0]).exists():
+            pix = pixmap_from_src(photos[0]) if photos else None
+            if pix:
                 p_wrap = QWidget()
                 p_lay = QHBoxLayout(p_wrap)
                 p_lay.setContentsMargins(4, 4, 4, 4)
@@ -489,7 +507,7 @@ class ComplaintsView(QWidget):
                 p_btn = QPushButton()
                 p_btn.setFixedSize(56, 36)
                 p_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-                p_btn.setIcon(QPixmap(photos[0]))
+                p_btn.setIcon(pix)
                 p_btn.setIconSize(QSize(50, 32))
                 p_btn.setStyleSheet("border:1px solid #CBD5E1; border-radius:6px; padding:1px; background:white;")
                 p_btn.clicked.connect(lambda _=False, p=photos[0], tk=row["ticket_number"]: PhotoLightbox(p, tk, self).exec())
@@ -498,7 +516,9 @@ class ComplaintsView(QWidget):
             else:
                 self.table.setItem(i, 4, QTableWidgetItem("—"))
 
-            self.table.setItem(i, 5, QTableWidgetItem(f"{row['citizen_name']}\n{row['citizen_phone']}"))
+            sub_lbl = QLabel(f"<b>{row['citizen_name']}</b><br><span style='color:#64748B;font-size:11px;'>{row['citizen_phone']}</span>")
+            sub_lbl.setContentsMargins(4, 2, 4, 2)
+            self.table.setCellWidget(i, 5, sub_lbl)
 
             sla_txt = self._format_sla(row)
             if row["is_overdue"]:

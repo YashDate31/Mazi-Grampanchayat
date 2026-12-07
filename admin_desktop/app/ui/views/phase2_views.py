@@ -31,6 +31,7 @@ from app.db.repositories.scaffold_repos import ScaffoldRepositories
 from app.services.sms.sms_service import SMSService
 from app.ui.components.charts import CategoryExpenseDonutWidget, FinanceTrendChartWidget
 from app.ui.components.kpi_card import KpiCard
+from app.ui.components.smooth_scroll import SmoothScrollArea
 from app.ui.components.status_badge import badge_cell
 
 
@@ -181,7 +182,7 @@ class CertificatesView(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(5, 124)
-        self.table.setColumnWidth(6, 170)
+        self.table.setColumnWidth(6, 200)
         root.addWidget(self.table, 1)
         self.refresh()
 
@@ -199,9 +200,11 @@ class CertificatesView(QWidget):
         rows = self.repo.list_certificates(self.search_in.text(), self._status_filter)
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
-            self.table.setRowHeight(i, 56)
+            self.table.setRowHeight(i, 58)
             self.table.setItem(i, 0, QTableWidgetItem(r["application_no"]))
-            self.table.setItem(i, 1, QTableWidgetItem(f"{r['applicant_name']} (W{r.get('ward', '-')})\n{r['applicant_phone']}"))
+            app_lbl = QLabel(f"<b>{r['applicant_name']}</b> (W{r.get('ward', '-')})<br><span style='color:#64748B;font-size:11px;'>{r['applicant_phone']}</span>")
+            app_lbl.setContentsMargins(4, 2, 4, 2)
+            self.table.setCellWidget(i, 1, app_lbl)
             self.table.setItem(i, 2, QTableWidgetItem(r["certificate_type"]))
             self.table.setItem(i, 3, QTableWidgetItem(", ".join(r["docs"])))
             self.table.setItem(i, 4, QTableWidgetItem(r["applied_at"][:10]))
@@ -212,11 +215,11 @@ class CertificatesView(QWidget):
             wl.setContentsMargins(4, 4, 4, 4)
             wl.setSpacing(6)
             app_btn = QPushButton("Approve")
-            app_btn.setObjectName("PrimaryBtn")
+            app_btn.setStyleSheet("background:#1B7F4C;color:#FFF;border:none;border-radius:6px;padding:5px 10px;font-size:11.5px;font-weight:600;")
             app_btn.setEnabled(r["status"] != "Approved")
             app_btn.clicked.connect(lambda _=False, cid=r["id"]: self._set_status(cid, "Approved"))
             rej_btn = QPushButton("Reject")
-            rej_btn.setObjectName("SecondaryBtn")
+            rej_btn.setStyleSheet("background:#FFF;color:#0F172A;border:1px solid #CBD5E1;border-radius:6px;padding:5px 10px;font-size:11.5px;font-weight:500;")
             rej_btn.setEnabled(r["status"] not in ("Approved", "Rejected"))
             rej_btn.clicked.connect(lambda _=False, cid=r["id"]: self._set_status(cid, "Rejected"))
             wl.addWidget(app_btn)
@@ -632,10 +635,17 @@ class GramSabhaView(QWidget):
         self.tabs.currentChanged.connect(self._on_tab)
         root.addWidget(self.tabs)
 
+        scroll = SmoothScrollArea()
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_inner = QWidget()
+        inner_lay = QVBoxLayout(scroll_inner)
+        inner_lay.setContentsMargins(0, 0, 4, 0)
         self.cards_box = QVBoxLayout()
         self.cards_box.setSpacing(12)
-        root.addLayout(self.cards_box)
-        root.addStretch(1)
+        inner_lay.addLayout(self.cards_box)
+        inner_lay.addStretch(1)
+        scroll.setWidget(scroll_inner)
+        root.addWidget(scroll, 1)
         self.refresh()
 
     def _on_tab(self, idx: int) -> None:
@@ -765,6 +775,7 @@ class UsersView(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(1, 145)
         self.table.setColumnWidth(5, 100)
         self.table.setColumnWidth(6, 115)
         root.addWidget(self.table, 1)
@@ -774,9 +785,22 @@ class UsersView(QWidget):
         rows = self.repo.list_users()
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
-            self.table.setRowHeight(i, 52)
+            self.table.setRowHeight(i, 54)
             self.table.setItem(i, 0, QTableWidgetItem(r["full_name"]))
-            self.table.setItem(i, 1, QTableWidgetItem(r["role"].replace("_", " ").title()))
+
+            role_wrap = QWidget()
+            rl = QHBoxLayout(role_wrap)
+            rl.setContentsMargins(4, 6, 4, 6)
+            rc = QComboBox()
+            for code, label in [("staff", "Staff"), ("gram_sevak", "Gram Sevak"), ("sarpanch", "Sarpanch"), ("admin", "Admin")]:
+                rc.addItem(label, code)
+            idx = rc.findData(r["role"])
+            if idx >= 0:
+                rc.setCurrentIndex(idx)
+            rc.currentIndexChanged.connect(lambda _idx, uid=r["id"], box=rc: self._change_role(uid, box.currentData()))
+            rl.addWidget(rc)
+            self.table.setCellWidget(i, 1, role_wrap)
+
             self.table.setItem(i, 2, QTableWidgetItem(r.get("department") or "-"))
             self.table.setItem(i, 3, QTableWidgetItem(f"Ward {r['ward']}" if r.get("ward") else "-"))
             self.table.setItem(i, 4, QTableWidgetItem(r.get("phone") or "-"))
@@ -802,3 +826,7 @@ class UsersView(QWidget):
         self.repo.toggle_user_active(uid)
         self.refresh()
         self.notify_cb("User status updated.", "info")
+
+    def _change_role(self, uid: str, new_role: str) -> None:
+        self.repo.update_user_role(uid, new_role)
+        self.notify_cb(f"User role updated to {new_role.replace('_', ' ').title()}.", "success")

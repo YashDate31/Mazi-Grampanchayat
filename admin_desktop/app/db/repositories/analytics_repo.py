@@ -27,11 +27,14 @@ class AnalyticsRepository:
         active_schemes = sum(1 for s in scheme_rows if s["is_active"])
 
         work_rows = self.db.query_all("SELECT title_en, location_text, ward, progress_percent, status, estimated_cost, photo_urls_json FROM works")
-        ongoing_works = sum(1 for w in work_rows if w["status"] in ("In Progress", "Delayed"))
+        in_progress_works = sum(1 for w in work_rows if w["status"] == "In Progress")
         completed_works = sum(1 for w in work_rows if w["status"] == "Completed")
         delayed_works = sum(1 for w in work_rows if w["status"] == "Delayed")
+        ongoing_works = in_progress_works + delayed_works
 
         meetings = self.db.query_all("SELECT meeting_type, is_past FROM gram_sabha_meetings WHERE is_past = 0")
+        sabha_count = sum(1 for m in meetings if m["meeting_type"] == "Gram Sabha")
+        committee_count = sum(1 for m in meetings if m["meeting_type"] != "Gram Sabha")
 
         fin_rows = self.db.query_all("SELECT tx_type, amount, category FROM financial_transactions")
         received = sum(float(f["amount"]) for f in fin_rows if f["tx_type"] == "income")
@@ -51,15 +54,24 @@ class AnalyticsRepository:
             "works": {
                 "Total": len(work_rows),
                 "Ongoing": ongoing_works,
+                "InProgress": in_progress_works,
                 "Completed": completed_works,
                 "Delayed": delayed_works,
                 "items": work_rows,
             },
             "meetings_upcoming": len(meetings),
+            "meetings_sabha": sabha_count,
+            "meetings_committee": committee_count,
             "finance": {"received": received, "spent": spent, "balance": received - spent},
             "recent_complaints": recent_complaints,
             "recent_notices": recent_notices,
         }
+
+    def db_change_token(self) -> str:
+        """Fast scalar fingerprint to detect external writes (e.g. from Villager Web App)."""
+        c = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM complaints") or {}
+        cert = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM certificate_applications") or {}
+        return f"{c.get('n', 0)}:{c.get('m', '')}|{cert.get('n', 0)}:{cert.get('m', '')}"
 
     # --- Read-Only Tools for Admin AI Copilot ---
     def get_complaint_stats_by_ward(self, ward: int | None = None, status: str | None = None) -> list[dict[str, Any]]:
