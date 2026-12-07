@@ -1,0 +1,57 @@
+/** @type {import('tailwindcss').Config} */
+import forms from '@tailwindcss/forms';
+
+export default {
+  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        primary: '#1B7F4C',
+        'on-primary': '#FFFFFF',
+        'primary-dark': '#15803D',
+        'primary-container': '#ECFDF5',
+        'on-primary-container': '#15803D',
+        'primary-tint': '#DCFCE7',
+        surface: '#F4F6F9',
+        'on-surface': '#0F172A',
+        'surface-container': '#FFFFFF',
+        'on-surface-variant': '#475569',
+        muted: '#64748B',
+        outline: '#E2E8F0',
+        'outline-variant': '#CBD5E1',
+        warning: '#B45309',
+        'warning-container': '#FEF3C7',
+        info: '#1D4ED8',
+        'info-container': '#DBEAFE',
+        success: '#15803D',
+        'success-container': '#DCFCE7',
+        error: '#B91C1C',
+        'error-container': '#FEE2E2',
+        'tile-rose': '#FFF5F5',
+        'tile-rose-accent': '#EF4444',
+        'tile-sky': '#F0F9FF',
+        'tile-sky-accent': '#2563EB',
+        'tile-mint': '#F0FDF4',
+        'tile-mint-accent': '#16A34A',
+        'tile-amber': '#FFFBEB',
+        'tile-amber-accent': '#D97706',
+      },
+      borderRadius: {
+        sm: '8px',
+        DEFAULT: '12px',
+        md: '12px',
+        lg: '16px',
+        xl: '20px',
+      },
+      fontFamily: {
+        display: ['"Noto Sans Devanagari"', '"Inter"', 'sans-serif'],
+        headline: ['"Noto Sans Devanagari"', '"Inter"', 'sans-serif'],
+        title: ['"Noto Sans Devanagari"', '"Inter"', 'sans-serif'],
+        body: ['"Noto Sans Devanagari"', '"Inter"', 'sans-serif'],
+        label: ['"Noto Sans Devanagari"', '"Inter"', 'sans-serif'],
+        metric: ['"Inter"', '"Noto Sans Devanagari"', 'sans-serif'],
+      },
+    },
+  },
+  plugins: [forms],
+};

@@ -2,6 +2,12 @@
 .env
 *.env.local
 admin_desktop/.env
+villager_web/.env
+
+# Node / Villager Web PWA
+villager_web/node_modules/
+villager_web/dist/
+code.html
 
 # Python & Pytest
 __pycache__/

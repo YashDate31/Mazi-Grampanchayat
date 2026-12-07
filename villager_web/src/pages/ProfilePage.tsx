@@ -1,0 +1,156 @@
+import React, { useState } from 'react';
+import { useLanguage } from '../context/LanguageContext';
+import { getCitizenProfile, saveCitizenProfile } from '../services/dataService';
+import type { CitizenProfile } from '../types/database';
+
+interface ProfilePageProps {
+  myComplaintsCount: number;
+  myCertificatesCount: number;
+  isCloudConnected: boolean;
+}
+
+export const ProfilePage: React.FC<ProfilePageProps> = ({
+  myComplaintsCount,
+  myCertificatesCount,
+  isCloudConnected,
+}) => {
+  const { lang, setLang, t } = useLanguage();
+  const [profile, setProfile] = useState<CitizenProfile>(() => getCitizenProfile());
+  const [savedToast, setSavedToast] = useState(false);
+
+  const update = (patch: Partial<CitizenProfile>) => {
+    const next = { ...profile, ...patch };
+    setProfile(next);
+    saveCitizenProfile(next);
+    setSavedToast(true);
+    setTimeout(() => setSavedToast(false), 2000);
+  };
+
+  return (
+    <div className="p-4 flex flex-col gap-3">
+      <h1 className="text-[20px] font-bold text-on-surface">{t('profileTitle')}</h1>
+
+      {/* Profile Header Card */}
+      <div className="bg-surface-container border border-outline rounded-lg p-4 flex items-center gap-3.5">
+        <div className="w-14 h-14 rounded-full bg-primary text-on-primary flex items-center justify-center text-[22px] font-bold shrink-0">
+          {profile.full_name.slice(0, 1)}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[16px] font-bold text-on-surface truncate">{profile.full_name}</div>
+          <div className="text-[12.5px] font-metric text-on-surface-variant">{profile.phone}</div>
+          <div className="text-[12px] text-primary font-semibold mt-0.5">
+            {lang === 'mr'
+              ? `अवसरी खुर्द, वॉर्ड ${profile.ward}, ता. आंबेगाव`
+              : `Awasari Khurd, Ward ${profile.ward}, Tal. Ambegaon`}
+          </div>
+        </div>
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="bg-surface-container border border-outline rounded-lg p-3 text-center">
+          <div className="text-[20px] font-metric font-bold text-primary">{myComplaintsCount}</div>
+          <div className="text-[12px] text-on-surface-variant">{t('myComplaints')}</div>
+        </div>
+        <div className="bg-surface-container border border-outline rounded-lg p-3 text-center">
+          <div className="text-[20px] font-metric font-bold text-info">{myCertificatesCount}</div>
+          <div className="text-[12px] text-on-surface-variant">{t('myCertificates')}</div>
+        </div>
+      </div>
+
+      {/* Editable Citizen Info */}
+      <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2.5">
+        <div className="text-[13px] font-bold text-on-surface">
+          {lang === 'mr' ? 'नागरिक माहिती (अद्ययावत करा)' : 'Citizen Details'}
+        </div>
+        <input
+          type="text"
+          value={profile.full_name}
+          onChange={(e) => update({ full_name: e.target.value })}
+          className="w-full rounded-md border-outline text-[13.5px]"
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            type="tel"
+            value={profile.phone}
+            onChange={(e) => update({ phone: e.target.value })}
+            className="rounded-md border-outline text-[13.5px]"
+          />
+          <select
+            value={profile.ward}
+            onChange={(e) => update({ ward: Number(e.target.value) })}
+            className="rounded-md border-outline text-[13.5px]"
+          >
+            {[1, 2, 3, 4, 5, 6].map((w) => (
+              <option key={w} value={w}>
+                {lang === 'mr' ? `वॉर्ड ${w}` : `Ward ${w}`}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Language & SMS Preferences */}
+      <div className="bg-surface-container border border-outline rounded-lg divide-y divide-outline">
+        <div className="p-3.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary text-[20px]">translate</span>
+            <span className="text-[14px] font-semibold">{t('langSwitchLabel')}</span>
+          </div>
+          <div className="inline-flex rounded-full border border-outline overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setLang('mr')}
+              className={`px-3 py-1 text-[12px] font-semibold ${
+                lang === 'mr' ? 'bg-primary text-on-primary' : 'bg-surface text-on-surface-variant'
+              }`}
+            >
+              मराठी
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              className={`px-3 py-1 text-[12px] font-semibold ${
+                lang === 'en' ? 'bg-primary text-on-primary' : 'bg-surface text-on-surface-variant'
+              }`}
+            >
+              English
+            </button>
+          </div>
+        </div>
+
+        <label className="p-3.5 flex items-center justify-between gap-2 cursor-pointer">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary text-[20px]">sms</span>
+            <span className="text-[14px] font-semibold">{t('smsToggleLabel')}</span>
+          </div>
+          <input
+            type="checkbox"
+            checked={profile.sms_alerts_enabled}
+            onChange={(e) => update({ sms_alerts_enabled: e.target.checked })}
+            className="rounded text-primary focus:ring-primary"
+          />
+        </label>
+
+        <div className="p-3.5 flex items-center justify-between gap-2 text-[13px]">
+          <span className="text-on-surface-variant font-medium">{t('syncModeLabel')}</span>
+          <span className={`font-semibold ${isCloudConnected ? 'text-success' : 'text-warning'}`}>
+            {isCloudConnected
+              ? lang === 'mr'
+                ? 'Supabase Live सिंक'
+                : 'Supabase Live Sync'
+              : lang === 'mr'
+              ? '₹0 ऑफलाइन डेमो मोड'
+              : '₹0 Offline Demo Mode'}
+          </span>
+        </div>
+      </div>
+
+      {savedToast && (
+        <div className="text-center text-[12px] font-semibold text-success">
+          {lang === 'mr' ? 'बदल जतन केले ✓' : 'Saved ✓'}
+        </div>
+      )}
+    </div>
+  );
+};

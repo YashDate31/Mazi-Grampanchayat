@@ -14,7 +14,7 @@ Built on a **₹0 budget architecture** combining a native offline-first **Pytho
 | **1. Official Admin Desktop Software** (`admin_desktop/`) | Python 3.12, `PySide6` (Qt 6 + QSS), `SQLite` offline mirror + sync queue, `matplotlib`, `ReportLab` PDF | **Complete (12 Modules)** |
 | **2. Shared Cloud Schema** (`supabase/`) | Supabase Free Tier (PostgreSQL, Auth, Storage, `pgvector` embeddings, RLS) | **Ready** |
 | **3. AI & SMS Layer** (`admin_desktop/app/services/`) | `google-genai` Gemini Free Tier + Offline `MockAIService` + `MockSMS` / `AndroidGatewayAdapter` | **Complete** |
-| **4. Villager Mobile Web App** (`villager_web/`) | React + Vite + TypeScript + Tailwind CSS v4 (Marathi & English PWA) | *Next Phase* |
+| **4. Villager Mobile Web App** (`villager_web/`) | React 19 + Vite + TypeScript + Tailwind CSS (PWA), Marathi/English + Voice + Gram Mitra AI | **Complete (PWA)** |
 
 ---
 

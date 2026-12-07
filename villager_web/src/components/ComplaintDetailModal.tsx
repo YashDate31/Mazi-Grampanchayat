@@ -1,0 +1,181 @@
+import React, { useState } from 'react';
+import { useLanguage } from '../context/LanguageContext';
+import type { Complaint } from '../types/database';
+import { StatusPill } from './StatusPill';
+
+interface ComplaintDetailModalProps {
+  complaint: Complaint | null;
+  onClose: () => void;
+  onSubmitFeedback: (complaintId: string, rating: number, feedback: string) => void;
+}
+
+export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
+  complaint,
+  onClose,
+  onSubmitFeedback,
+}) => {
+  const { lang, t } = useLanguage();
+  const [rating, setRating] = useState(5);
+  const [feedback, setFeedback] = useState('');
+  const [feedbackSaved, setFeedbackSaved] = useState(false);
+
+  if (!complaint) return null;
+
+  const stages = [
+    { key: 'registered', mr: 'तक्रार नोंदवली', en: 'Complaint Registered', done: true },
+    {
+      key: 'assigned',
+      mr: 'विभागाकडे पाठवली',
+      en: 'Forwarded to Department',
+      done: true,
+    },
+    {
+      key: 'progress',
+      mr: 'काम सुरू झाले',
+      en: 'Work Started',
+      done: complaint.status === 'In Progress' || complaint.status === 'Resolved',
+    },
+    {
+      key: 'resolved',
+      mr: 'काम पूर्ण',
+      en: 'Work Completed',
+      done: complaint.status === 'Resolved',
+    },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-center items-end bg-black/40">
+      <div className="w-full max-w-[430px] bg-surface rounded-t-xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="px-4 py-3 bg-surface-container border-b border-outline flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onClose} className="text-on-surface">
+              <span className="material-symbols-outlined text-[22px]">arrow_back</span>
+            </button>
+            <h2 className="text-[16px] font-bold text-on-surface">{t('complaintDetail')}</h2>
+          </div>
+          <StatusPill status={complaint.status} />
+        </div>
+
+        <div className="p-4 overflow-y-auto space-y-3">
+          {/* Header Info */}
+          <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-1.5">
+            <div className="text-[12px] font-metric text-muted">{complaint.ticket_number}</div>
+            <h3 className="text-[16px] font-bold text-on-surface">
+              {lang === 'mr' ? complaint.title_mr : complaint.title}
+            </h3>
+            <div className="text-[12.5px] text-on-surface-variant flex items-center gap-1">
+              <span className="material-symbols-outlined text-[15px] text-primary">location_on</span>
+              {complaint.location_text}
+            </div>
+            <div className="text-[12.5px] text-on-surface-variant flex items-center gap-1">
+              <span className="material-symbols-outlined text-[15px] text-muted">person</span>
+              {complaint.citizen_name} ({complaint.citizen_phone})
+            </div>
+          </div>
+
+          {/* Description */}
+          <div className="bg-surface-container border border-outline rounded-lg p-3.5">
+            <h4 className="text-[13px] font-bold text-on-surface mb-1">{t('complaintDesc')}</h4>
+            <p className="text-[13px] text-on-surface-variant leading-relaxed">
+              {lang === 'mr' ? complaint.description_mr : complaint.description}
+            </p>
+            {complaint.photo_urls.length > 0 && (
+              <img
+                src={complaint.photo_urls[0]}
+                alt={complaint.title}
+                className="mt-2.5 w-full h-36 object-cover rounded-md border border-outline"
+              />
+            )}
+          </div>
+
+          {/* Vertical 4-Step Progress Timeline */}
+          <div className="bg-surface-container border border-outline rounded-lg p-3.5">
+            <h4 className="text-[13px] font-bold text-on-surface mb-3">{t('complaintTimeline')}</h4>
+            <div className="space-y-3">
+              {stages.map((st, idx) => (
+                <div key={st.key} className="flex items-start gap-3">
+                  <div className="flex flex-col items-center">
+                    <div
+                      className={`w-6 h-6 rounded-full flex items-center justify-center text-[14px] ${
+                        st.done ? 'bg-primary text-on-primary' : 'bg-surface border border-outline-variant text-muted'
+                      }`}
+                    >
+                      {st.done ? '✓' : idx + 1}
+                    </div>
+                    {idx < stages.length - 1 && (
+                      <div className={`w-0.5 h-5 ${st.done ? 'bg-primary' : 'bg-outline'}`} />
+                    )}
+                  </div>
+                  <div className="pt-0.5">
+                    <div className={`text-[13px] font-semibold ${st.done ? 'text-on-surface' : 'text-muted'}`}>
+                      {lang === 'mr' ? st.mr : st.en}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Assigned Dept Contact */}
+          <div className="bg-surface-container border border-outline rounded-lg p-3.5 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[11px] text-muted">{t('relatedDept')}</div>
+              <div className="text-[13.5px] font-bold text-on-surface">{complaint.assigned_department}</div>
+            </div>
+            <a
+              href="tel:+912133224100"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-primary-container text-primary text-[12px] font-semibold"
+            >
+              <span className="material-symbols-outlined text-[16px]">call</span>
+              {t('callDept')}
+            </a>
+          </div>
+
+          {/* Citizen Feedback */}
+          <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2">
+            <h4 className="text-[13px] font-bold text-on-surface">{t('giveFeedback')}</h4>
+            {feedbackSaved || complaint.citizen_rating ? (
+              <div className="text-[13px] text-success font-semibold">
+                ★ {complaint.citizen_rating || rating}/5 — {lang === 'mr' ? 'अभिप्राय नोंदवला!' : 'Feedback saved!'}
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setRating(star)}
+                      className={`text-[22px] ${star <= rating ? 'text-tile-amber-accent' : 'text-outline-variant'}`}
+                    >
+                      ★
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={feedback}
+                    onChange={(e) => setFeedback(e.target.value)}
+                    placeholder={lang === 'mr' ? 'तुमचा अनुभव लिहा...' : 'Write short feedback...'}
+                    className="flex-1 rounded-md border-outline text-[13px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSubmitFeedback(complaint.id, rating, feedback);
+                      setFeedbackSaved(true);
+                    }}
+                    className="px-3 py-1.5 rounded-md bg-primary text-on-primary text-[12px] font-semibold"
+                  >
+                    {t('submit')}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

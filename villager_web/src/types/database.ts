@@ -1,0 +1,179 @@
+export type LangCode = 'mr' | 'en';
+
+export type ComplaintCategory =
+  | 'Road'
+  | 'Water Supply'
+  | 'Street Light'
+  | 'Sanitation'
+  | 'Drainage'
+  | 'Environment'
+  | 'Animal Control'
+  | 'Other';
+
+export type ComplaintStatus = 'Pending' | 'In Progress' | 'Resolved' | 'Rejected';
+
+export type WorkStatus = 'Tendering' | 'In Progress' | 'Completed' | 'Delayed';
+
+export type CertificateStatus = 'Pending' | 'Under Review' | 'Approved' | 'Rejected';
+
+export interface VillageProfile {
+  id: string;
+  village_name_en: string;
+  village_name_mr: string;
+  taluka_en: string;
+  taluka_mr: string;
+  district_en: string;
+  district_mr: string;
+  helpline_phone: string;
+  total_wards: number;
+}
+
+export interface ComplaintTimelineEntry {
+  id: string;
+  complaint_id: string;
+  status: ComplaintStatus;
+  stage_title_en: string;
+  stage_title_mr: string;
+  note: string;
+  actor_name: string;
+  created_at: string;
+}
+
+export interface Complaint {
+  id: string;
+  ticket_number: string;
+  citizen_name: string;
+  citizen_phone: string;
+  citizen_preferred_lang: LangCode;
+  ward: number;
+  location_text: string;
+  category: ComplaintCategory;
+  title: string;
+  title_mr: string;
+  description: string;
+  description_mr: string;
+  photo_urls: string[];
+  priority: 'Low' | 'Medium' | 'High' | 'Urgent';
+  status: ComplaintStatus;
+  assigned_department: string;
+  sla_deadline: string;
+  citizen_rating?: number | null;
+  citizen_feedback?: string | null;
+  created_at: string;
+  updated_at: string;
+  timeline?: ComplaintTimelineEntry[];
+}
+
+export interface WorkItem {
+  id: string;
+  work_code: string;
+  title_en: string;
+  title_mr: string;
+  location_text: string;
+  ward: number;
+  department: string;
+  contractor_name: string;
+  estimated_cost: number;
+  amount_spent: number;
+  start_date: string;
+  expected_end_date: string;
+  progress_percent: number;
+  status: WorkStatus;
+  photo_urls: string[];
+}
+
+export interface Scheme {
+  id: string;
+  name_en: string;
+  name_mr: string;
+  category: string;
+  department: string;
+  description_en: string;
+  description_mr: string;
+  eligibility_en: string;
+  eligibility_mr: string;
+  eligibility_tags: string[];
+  benefit_amount_text: string;
+  required_documents_en: string[];
+  required_documents_mr: string[];
+  application_url?: string;
+  is_active: boolean;
+  image_url?: string;
+}
+
+export interface Notice {
+  id: string;
+  title_en: string;
+  title_mr: string;
+  body_en: string;
+  body_mr: string;
+  category: string;
+  target_audience: string;
+  is_urgent: boolean;
+  sent_at: string;
+}
+
+export interface CertificateApplication {
+  id: string;
+  application_no: string;
+  applicant_name: string;
+  applicant_phone: string;
+  ward: number;
+  certificate_type: string;
+  submitted_doc_checklist: string[];
+  status: CertificateStatus;
+  remarks: string;
+  applied_at: string;
+}
+
+export interface FinancialTransaction {
+  id: string;
+  tx_type: 'income' | 'expense';
+  category: string;
+  title: string;
+  title_mr: string;
+  amount: number;
+  tx_date: string;
+}
+
+export interface WasteSchedule {
+  id: string;
+  ward: number;
+  area_name: string;
+  collection_time: string;
+  assigned_worker: string;
+  vehicle_number: string;
+  status: 'Pending' | 'In Progress' | 'Completed';
+}
+
+export interface GramSabhaMeeting {
+  id: string;
+  title_en: string;
+  title_mr: string;
+  meeting_type: string;
+  meeting_date: string;
+  venue: string;
+  agenda_items: string[];
+  resolutions_summary: string;
+  attendance_count: number;
+  is_past: boolean;
+}
+
+export interface CitizenProfile {
+  full_name: string;
+  phone: string;
+  ward: number;
+  sms_alerts_enabled: boolean;
+}
+
+export type AppRoute =
+  | 'home'
+  | 'services'
+  | 'complaints'
+  | 'schemes'
+  | 'profile'
+  | 'works'
+  | 'certificates'
+  | 'notices'
+  | 'sabha'
+  | 'waste';
