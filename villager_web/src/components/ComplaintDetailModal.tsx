@@ -7,12 +7,14 @@ interface ComplaintDetailModalProps {
   complaint: Complaint | null;
   onClose: () => void;
   onSubmitFeedback: (complaintId: string, rating: number, feedback: string) => Promise<void> | void;
+  onVerifyResolution?: (complaintId: string, confirmed: boolean, note?: string) => Promise<void> | void;
 }
 
 export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
   complaint,
   onClose,
   onSubmitFeedback,
+  onVerifyResolution,
 }) => {
   const { lang, t } = useLanguage();
   const [rating, setRating] = useState(5);
@@ -92,14 +94,61 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
             <p className="text-[13px] text-on-surface-variant leading-relaxed">
               {lang === 'mr' ? complaint.description_mr : complaint.description}
             </p>
-            {complaint.photo_urls.length > 0 && (
-              <img
-                src={complaint.photo_urls[0]}
-                alt={complaint.title}
-                className="mt-2.5 w-full h-36 object-cover rounded-md border border-outline"
-              />
+            {(complaint.photo_urls.length > 0 || (complaint.after_photo_urls && complaint.after_photo_urls.length > 0)) && (
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                {complaint.photo_urls.length > 0 && (
+                  <div>
+                    <div className="text-[10.5px] font-semibold text-muted mb-1">{t('beforePhoto')}</div>
+                    <img
+                      src={complaint.photo_urls[0]}
+                      alt={complaint.title}
+                      className="w-full h-28 object-cover rounded-md border border-outline"
+                    />
+                  </div>
+                )}
+                {complaint.after_photo_urls && complaint.after_photo_urls.length > 0 && (
+                  <div>
+                    <div className="text-[10.5px] font-semibold text-success mb-1">{t('afterPhoto')}</div>
+                    <img
+                      src={complaint.after_photo_urls[0]}
+                      alt="After Proof"
+                      className="w-full h-28 object-cover rounded-md border border-primary"
+                    />
+                  </div>
+                )}
+              </div>
             )}
           </div>
+
+          {complaint.status === 'Resolved' && onVerifyResolution && (
+            <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2">
+              {complaint.citizen_verified === true ? (
+                <div className="text-[12.5px] font-bold text-success">{t('citizenVerifiedMsg')}</div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <div className="text-[12.5px] font-bold text-on-surface">
+                    {lang === 'mr' ? 'तुमच्या तक्रारीचे काम पूर्ण झाले का?' : 'Is this issue resolved properly?'}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void onVerifyResolution(complaint.id, true)}
+                      className="flex-1 py-2 rounded-lg bg-primary text-on-primary text-[12px] font-bold"
+                    >
+                      {t('confirmFixedBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onVerifyResolution(complaint.id, false, 'Not satisfied — re-opened by citizen')}
+                      className="flex-1 py-2 rounded-lg bg-tile-rose text-error text-[12px] font-bold border border-error/30"
+                    >
+                      {t('reopenBtn')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="bg-surface-container border border-outline rounded-lg p-3.5">
             <h4 className="text-[13px] font-bold text-on-surface mb-3">{t('complaintTimeline')}</h4>

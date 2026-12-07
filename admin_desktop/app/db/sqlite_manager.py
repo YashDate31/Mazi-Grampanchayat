@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS complaints (
     description TEXT NOT NULL,
     description_mr TEXT DEFAULT '',
     photo_urls_json TEXT NOT NULL DEFAULT '[]',
+    after_photo_urls_json TEXT NOT NULL DEFAULT '[]',
+    citizen_verified INTEGER,
     priority TEXT NOT NULL DEFAULT 'Medium',
     status TEXT NOT NULL DEFAULT 'Pending',
     assigned_department TEXT DEFAULT '',
@@ -109,6 +111,8 @@ CREATE TABLE IF NOT EXISTS works (
     progress_percent INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'In Progress',
     photo_urls_json TEXT NOT NULL DEFAULT '[]',
+    verified_votes INTEGER NOT NULL DEFAULT 0,
+    flagged_votes INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -223,6 +227,16 @@ CREATE TABLE IF NOT EXISTS sms_logs (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS utility_status (
+    id TEXT PRIMARY KEY,
+    label_en TEXT NOT NULL,
+    label_mr TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Normal',
+    detail_en TEXT NOT NULL DEFAULT '',
+    detail_mr TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sync_queue (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     entity_type TEXT NOT NULL,
@@ -257,6 +271,18 @@ class SQLiteManager:
     def init_schema(self) -> None:
         with self._lock:
             self._conn.executescript(SCHEMA_DDL)
+            # Safe migrations for existing local SQLite DBs
+            migrations = [
+                "ALTER TABLE complaints ADD COLUMN after_photo_urls_json TEXT NOT NULL DEFAULT '[]'",
+                "ALTER TABLE complaints ADD COLUMN citizen_verified INTEGER",
+                "ALTER TABLE works ADD COLUMN verified_votes INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE works ADD COLUMN flagged_votes INTEGER NOT NULL DEFAULT 0",
+            ]
+            for stmt in migrations:
+                try:
+                    self._conn.execute(stmt)
+                except sqlite3.OperationalError:
+                    pass
             self._conn.commit()
 
     def query_all(self, sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:

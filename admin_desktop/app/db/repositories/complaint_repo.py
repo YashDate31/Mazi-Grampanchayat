@@ -47,17 +47,21 @@ class ComplaintRepository:
             params.append(status)
         sql += " ORDER BY created_at DESC"
         rows = self.db.query_all(sql, tuple(params))
-        for r in rows:
-            r["photo_urls"] = json.loads(r.get("photo_urls_json") or "[]")
-            r["is_overdue"] = self._is_overdue(r)
-        return rows
+        return [self._hydrate_row(r) for r in rows]
+
+    def _hydrate_row(self, row: dict[str, Any]) -> dict[str, Any]:
+        row["photo_urls"] = json.loads(row.get("photo_urls_json") or "[]")
+        row["after_photo_urls"] = json.loads(row.get("after_photo_urls_json") or "[]")
+        cv = row.get("citizen_verified")
+        row["citizen_verified"] = None if cv is None else bool(cv)
+        row["is_overdue"] = self._is_overdue(row)
+        return row
 
     def get_by_id(self, complaint_id: str) -> dict[str, Any] | None:
         row = self.db.query_one("SELECT * FROM complaints WHERE id = ?", (complaint_id,))
         if not row:
             return None
-        row["photo_urls"] = json.loads(row.get("photo_urls_json") or "[]")
-        row["is_overdue"] = self._is_overdue(row)
+        self._hydrate_row(row)
         row["timeline"] = self.db.query_all(
             "SELECT * FROM complaint_timeline WHERE complaint_id = ? ORDER BY created_at ASC",
             (complaint_id,),
@@ -153,18 +157,40 @@ class ComplaintRepository:
         priority: str,
         resolution_notes: str,
         actor_name: str,
+        after_photo_urls: list[str] | None = None,
     ) -> dict[str, Any]:
         now = utc_now_iso()
         resolved_at = now if status == "Resolved" else None
-        self.db.execute(
-            """
-            UPDATE complaints
-            SET status = ?, assigned_department = ?, priority = ?,
-                resolution_notes = ?, resolved_at = COALESCE(?, resolved_at), updated_at = ?
-            WHERE id = ?
-            """,
-            (status, assigned_department, priority, resolution_notes, resolved_at, now, complaint_id),
-        )
+        if after_photo_urls is not None:
+            self.db.execute(
+                """
+                UPDATE complaints
+                SET status = ?, assigned_department = ?, priority = ?,
+                    resolution_notes = ?, resolved_at = COALESCE(?, resolved_at),
+                    after_photo_urls_json = ?, citizen_verified = NULL, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    status,
+                    assigned_department,
+                    priority,
+                    resolution_notes,
+                    resolved_at,
+                    json.dumps(after_photo_urls),
+                    now,
+                    complaint_id,
+                ),
+            )
+        else:
+            self.db.execute(
+                """
+                UPDATE complaints
+                SET status = ?, assigned_department = ?, priority = ?,
+                    resolution_notes = ?, resolved_at = COALESCE(?, resolved_at), updated_at = ?
+                WHERE id = ?
+                """,
+                (status, assigned_department, priority, resolution_notes, resolved_at, now, complaint_id),
+            )
         en_lbl, mr_lbl = STATUS_STAGE_LABELS.get(status, (status, status))
         note = resolution_notes.strip() or f"Assigned: {assigned_department}"
         self.db.execute(
@@ -179,6 +205,36 @@ class ComplaintRepository:
         assert updated is not None
         self.db.enqueue_sync("complaints", complaint_id, "UPSERT", self._cloud_payload(updated))
         return updated
+
+    def citizen_verify_resolution(self, complaint_id: str, confirmed: bool, note: str = "") -> dict[str, Any] | None:
+        now = utc_now_iso()
+        if confirmed:
+            self.db.execute(
+                "UPDATE complaints SET status = 'Resolved', citizen_verified = 1, updated_at = ? WHERE id = ?",
+                (now, complaint_id),
+            )
+            self.db.execute(
+                """
+                INSERT INTO complaint_timeline (
+                    id, complaint_id, status, stage_title_en, stage_title_mr, note, actor_name, created_at
+                ) VALUES (?, ?, 'Resolved', 'Citizen Verified Resolution', 'नागरिकाने काम पूर्ण असल्याची पुष्टी केली', ?, 'Citizen', ?)
+                """,
+                (str(uuid.uuid4()), complaint_id, note or "Confirmed fixed by citizen.", now),
+            )
+        else:
+            self.db.execute(
+                "UPDATE complaints SET status = 'Pending', citizen_verified = 0, updated_at = ? WHERE id = ?",
+                (now, complaint_id),
+            )
+            self.db.execute(
+                """
+                INSERT INTO complaint_timeline (
+                    id, complaint_id, status, stage_title_en, stage_title_mr, note, actor_name, created_at
+                ) VALUES (?, ?, 'Pending', 'Re-opened by Citizen', 'काम अपूर्ण असल्याने नागरिकाने तक्रार पुन्हा उघडली', ?, 'Citizen', ?)
+                """,
+                (str(uuid.uuid4()), complaint_id, note or "Citizen reported issue is not resolved.", now),
+            )
+        return self.get_by_id(complaint_id)
 
     def delete(self, complaint_id: str) -> None:
         self.db.execute("DELETE FROM complaints WHERE id = ?", (complaint_id,))

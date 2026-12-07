@@ -219,4 +219,37 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
     assert web_cert.status_code == 200
     assert "application_no" in web_cert.json()
 
+    # 9. Feature #1, #2, #3, #6, #7 checks
+    assert len(snap_res["utilities"]) >= 3
+    triage_res = client.post("/api/ai/triage", json={"text": "Ward 3 water pipe leaking"}).json()
+    assert triage_res["category"] == "Water Supply"
+    assert triage_res["detected_ward"] == 3
+
+    # Verify / Re-open complaint flow
+    reopen_res = client.post(
+        f"/api/complaints/{web_cmp['id']}/verify",
+        json={"confirmed": False, "note": "Still leaking"},
+    ).json()
+    assert reopen_res["status"] == "Pending"
+    assert reopen_res["citizen_verified"] is False
+
+    confirm_res = client.post(
+        f"/api/complaints/{web_cmp['id']}/verify",
+        json={"confirmed": True, "note": "Fixed now"},
+    ).json()
+    assert confirm_res["status"] == "Resolved"
+    assert confirm_res["citizen_verified"] is True
+
+    # Work audit + QR poster PDF
+    first_work = snap_res["works"][0]
+    audit_res = client.post(f"/api/works/{first_work['id']}/audit", json={"verified": True}).json()
+    assert audit_res["verified_votes"] >= 1
+    qr_pdf = pdf.export_work_qr_poster(
+        "Awasari Khurd",
+        audit_res,
+        f"http://localhost:5173/#work={audit_res['id']}",
+        output_path=str(tmp_path / "work_qr_poster.pdf"),
+    )
+    assert Path(qr_pdf).exists() and Path(qr_pdf).stat().st_size > 1000
+
     db.close()

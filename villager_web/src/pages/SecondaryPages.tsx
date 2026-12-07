@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StatusPill } from '../components/StatusPill';
 import { useLanguage } from '../context/LanguageContext';
-import { createCertificateRequest, getCitizenProfile } from '../services/dataService';
+import { auditWorkQuality, createCertificateRequest, getCitizenProfile } from '../services/dataService';
 import type {
   CertificateApplication,
   FinancialTransaction,
@@ -169,11 +169,21 @@ export const CertificatesPage: React.FC<{
 export const WorksFinancePage: React.FC<{
   works: WorkItem[];
   finance: FinancialTransaction[];
-}> = ({ works, finance }) => {
+  initialWorkId?: string | null;
+  onWorksUpdated?: (list: WorkItem[]) => void;
+}> = ({ works, finance, initialWorkId, onWorksUpdated }) => {
   const { lang, t } = useLanguage();
   const [tab, setTab] = useState<'works' | 'finance'>('works');
   const [wardFilter, setWardFilter] = useState<number>(0);
   const [selectedWork, setSelectedWork] = useState<WorkItem | null>(null);
+  const [auditedId, setAuditedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialWorkId) {
+      const match = works.find((w) => w.id === initialWorkId || w.work_code === initialWorkId);
+      if (match) setSelectedWork(match);
+    }
+  }, [initialWorkId, works]);
 
   const received = finance.filter((f) => f.tx_type === 'income').reduce((a, b) => a + b.amount, 0);
   const spent = finance.filter((f) => f.tx_type === 'expense').reduce((a, b) => a + b.amount, 0);
@@ -357,6 +367,47 @@ export const WorksFinancePage: React.FC<{
               <div><span className="text-muted">{lang === 'mr' ? 'झालेला खर्च:' : 'Spent:'}</span> <b>₹{selectedWork.amount_spent.toLocaleString()}</b></div>
               <div><span className="text-muted">{lang === 'mr' ? 'कंत्राटदार:' : 'Contractor:'}</span> <b>{selectedWork.contractor_name || '-'}</b></div>
               <div><span className="text-muted">{lang === 'mr' ? 'मुदत:' : 'Target End:'}</span> <b>{selectedWork.expected_end_date}</b></div>
+            </div>
+
+            <div className="bg-surface rounded-lg p-3 space-y-2 border border-outline-variant">
+              <div className="flex items-center justify-between text-[12px]">
+                <span className="font-bold text-on-surface">{t('workAuditHeading')}</span>
+                <span className="font-metric text-muted">
+                  👍 {selectedWork.verified_votes || 0} • ⚠️ {selectedWork.flagged_votes || 0}
+                </span>
+              </div>
+              {auditedId === selectedWork.id ? (
+                <div className="text-[12px] text-success font-semibold">
+                  {lang === 'mr' ? 'तुमचा नागरिक अभिप्राय नोंदवला!' : 'Your citizen audit vote was recorded!'}
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const updated = await auditWorkQuality(selectedWork.id, true);
+                      onWorksUpdated?.(updated);
+                      setSelectedWork(updated.find((w) => w.id === selectedWork.id) || selectedWork);
+                      setAuditedId(selectedWork.id);
+                    }}
+                    className="flex-1 py-2 rounded-lg bg-primary-container text-primary text-[12px] font-bold"
+                  >
+                    {t('workVerifyBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const updated = await auditWorkQuality(selectedWork.id, false);
+                      onWorksUpdated?.(updated);
+                      setSelectedWork(updated.find((w) => w.id === selectedWork.id) || selectedWork);
+                      setAuditedId(selectedWork.id);
+                    }}
+                    className="flex-1 py-2 rounded-lg bg-tile-rose text-error text-[12px] font-bold"
+                  >
+                    {t('workFlagBtn')}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

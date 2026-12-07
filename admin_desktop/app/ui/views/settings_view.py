@@ -125,6 +125,36 @@ class SettingsView(QWidget):
 
         root.addLayout(top_row)
 
+        # Feature #6: Live Village Utility Status Controls (synced to Villager Home!)
+        util_card = QFrame()
+        util_card.setObjectName("Card")
+        u_lay = QVBoxLayout(util_card)
+        u_lay.setContentsMargins(16, 12, 16, 12)
+        u_lay.addWidget(QLabel("<b>Live Village Utility Status (Visible on Villager Home)</b>"))
+        u_row = QHBoxLayout()
+        self._util_combos: dict[str, tuple[QComboBox, QLineEdit]] = {}
+        for u in self.scaffold_repo.list_utilities():
+            box = QFrame()
+            box.setStyleSheet("background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;")
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(10, 8, 10, 8)
+            bl.addWidget(QLabel(f"<b>{u['label_en']} ({u['label_mr']})</b>"))
+            cb = QComboBox()
+            cb.addItems(["Normal", "Maintenance", "Fault"])
+            cb.setCurrentText(u["status"])
+            det = QLineEdit(u["detail_mr"])
+            det.setPlaceholderText("Status message...")
+            btn = QPushButton("Update")
+            btn.setObjectName("SecondaryBtn")
+            btn.clicked.connect(lambda _=False, uid=u["id"], c=cb, d=det: self._save_utility(uid, c.currentText(), d.text()))
+            bl.addWidget(cb)
+            bl.addWidget(det)
+            bl.addWidget(btn)
+            self._util_combos[u["id"]] = (cb, det)
+            u_row.addWidget(box, 1)
+        u_lay.addLayout(u_row)
+        root.addWidget(util_card)
+
         # SMS Audit Log Table
         root.addWidget(QLabel("<b>Recent SMS Audit Log</b>"))
         self.sms_table = QTableWidget(0, 5)
@@ -164,3 +194,7 @@ class SettingsView(QWidget):
         res = self.sms_service.broadcast_notice("माझी ग्रामपंचायत: चाचणी SMS संदेश यशस्वी.", "Test")
         self.refresh()
         self.notify_cb(f"Test SMS via '{res.adapter_name}': {res.status} ({res.detail})", "success" if res.success else "warning")
+
+    def _save_utility(self, uid: str, status: str, detail_mr: str) -> None:
+        self.scaffold_repo.update_utility_status(uid, status, detail_mr, detail_mr)
+        self.notify_cb(f"Utility '{uid}' updated to {status} (live on Villager Web!).", "success")

@@ -359,13 +359,33 @@ class ScaffoldRepositories:
         status: str,
         entity_type: str | None = None,
         entity_id: str | None = None,
+        direction: str = "outbound",
     ) -> None:
         self.db.execute(
             """
             INSERT INTO sms_logs (
                 id, direction, phone_number, message_body, event_type,
                 adapter_used, delivery_status, related_entity_type, related_entity_id, created_at
-            ) VALUES (?, 'outbound', ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (str(uuid.uuid4()), phone, body, event_type, adapter, status, entity_type, entity_id, utc_now_iso()),
+            (str(uuid.uuid4()), direction, phone, body, event_type, adapter, status, entity_type, entity_id, utc_now_iso()),
         )
+
+    # --- Live Village Utility Status (Feature #6) ---
+    def list_utilities(self) -> list[dict[str, Any]]:
+        return self.db.query_all("SELECT * FROM utility_status ORDER BY id ASC")
+
+    def update_utility_status(self, util_id: str, status: str, detail_en: str, detail_mr: str) -> None:
+        self.db.execute(
+            "UPDATE utility_status SET status = ?, detail_en = ?, detail_mr = ?, updated_at = ? WHERE id = ?",
+            (status, detail_en, detail_mr, utc_now_iso(), util_id),
+        )
+
+    # --- QR Site Work Citizen Audit (Feature #1) ---
+    def record_work_audit(self, work_id: str, verified: bool) -> dict[str, Any] | None:
+        col = "verified_votes" if verified else "flagged_votes"
+        self.db.execute(
+            f"UPDATE works SET {col} = {col} + 1, updated_at = ? WHERE id = ?",
+            (utc_now_iso(), work_id),
+        )
+        return self.db.query_one("SELECT * FROM works WHERE id = ?", (work_id,))

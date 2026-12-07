@@ -117,6 +117,8 @@ CREATE TABLE IF NOT EXISTS complaints (
     description TEXT NOT NULL,
     description_mr TEXT,
     photo_urls TEXT[] NOT NULL DEFAULT '{}',
+    after_photo_urls TEXT[] NOT NULL DEFAULT '{}',
+    citizen_verified BOOLEAN,
     priority complaint_priority NOT NULL DEFAULT 'Medium',
     status complaint_status NOT NULL DEFAULT 'Pending',
     assigned_department TEXT,
@@ -172,6 +174,8 @@ CREATE TABLE IF NOT EXISTS works (
     progress_percent INT NOT NULL DEFAULT 0 CHECK (progress_percent BETWEEN 0 AND 100),
     status work_status NOT NULL DEFAULT 'Tendering',
     photo_urls TEXT[] NOT NULL DEFAULT '{}',
+    verified_votes INT NOT NULL DEFAULT 0,
+    flagged_votes INT NOT NULL DEFAULT 0,
     created_by UUID REFERENCES profiles(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -296,6 +300,16 @@ CREATE TABLE IF NOT EXISTS sms_logs (
     related_entity_type TEXT,
     related_entity_id UUID,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS utility_status (
+    id TEXT PRIMARY KEY,
+    label_en TEXT NOT NULL,
+    label_mr TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Normal',
+    detail_en TEXT NOT NULL DEFAULT '',
+    detail_mr TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ----------------------------------------------------------------------------

@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from app.db.repositories.work_repo import WorkRepository
 from app.i18n.translator import Translator
+from app.services.pdf_service import PDFReportService
 from app.ui.components.kpi_card import KpiCard
 from app.ui.components.photo_lightbox import PhotoLightbox, pixmap_from_src
 from app.ui.components.status_badge import badge_cell
@@ -293,7 +294,7 @@ class WorksView(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(7, 118)
         self.table.setColumnWidth(8, 72)
-        self.table.setColumnWidth(9, 100)
+        self.table.setColumnWidth(9, 155)
         root.addWidget(self.table, 1)
 
         self.count_lbl = QLabel("Showing 0 works")
@@ -328,7 +329,10 @@ class WorksView(QWidget):
             self.table.setItem(i, 0, QTableWidgetItem(row["work_code"]))
 
             title = row["title_mr"] if (is_mr and row.get("title_mr")) else row["title_en"]
-            lbl = QLabel(f"<b>{title}</b><br><span style='color:#64748B;font-size:11px;'>{row['location_text']}</span>")
+            v_cnt = int(row.get("verified_votes") or 0)
+            f_cnt = int(row.get("flagged_votes") or 0)
+            audit_txt = f"  •  👍 {v_cnt} / ⚠️ {f_cnt}" if (v_cnt or f_cnt) else ""
+            lbl = QLabel(f"<b>{title}</b><br><span style='color:#64748B;font-size:11px;'>{row['location_text']}{audit_txt}</span>")
             lbl.setWordWrap(True)
             lbl.setContentsMargins(4, 2, 4, 2)
             self.table.setCellWidget(i, 1, lbl)
@@ -371,12 +375,22 @@ class WorksView(QWidget):
             act_wrap = QWidget()
             act_lay = QHBoxLayout(act_wrap)
             act_lay.setContentsMargins(4, 4, 4, 4)
+            act_lay.setSpacing(4)
             act_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
             edit_btn = QPushButton("Update")
-            edit_btn.setObjectName("SecondaryBtn")
+            edit_btn.setStyleSheet("background:#FFF;color:#0F172A;border:1px solid #CBD5E1;border-radius:6px;padding:4px 8px;font-size:11px;")
             edit_btn.clicked.connect(lambda _=False, r=row: self._edit_work(r))
+            qr_btn = QPushButton("QR PDF")
+            qr_btn.setStyleSheet("background:#ECFDF5;color:#15803D;border:1px solid #86EFAC;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:600;")
+            qr_btn.clicked.connect(lambda _=False, r=row: self._export_qr_poster(r))
             act_lay.addWidget(edit_btn)
+            act_lay.addWidget(qr_btn)
             self.table.setCellWidget(i, 9, act_wrap)
+
+    def _export_qr_poster(self, row: dict[str, Any]) -> None:
+        qr_url = f"http://localhost:5173/#work={row['id']}"
+        out = PDFReportService().export_work_qr_poster("Awasari Khurd (अवसरी खुर्द)", row, qr_url)
+        self.notify_cb(f"QR Poster saved: {out.name} in exports/", "success")
 
     def _add_work(self) -> None:
         dlg = NewWorkDialog(self)

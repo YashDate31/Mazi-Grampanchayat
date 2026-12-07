@@ -6,6 +6,7 @@ import type {
   GramSabhaMeeting,
   Notice,
   Scheme,
+  UtilityStatus,
   VillageProfile,
   WasteSchedule,
   WorkItem,
@@ -372,5 +373,35 @@ export const SEED_SABHA: GramSabhaMeeting[] = [
     resolutions_summary: 'सर्व वॉर्डमध्ये एलईडी दिवे व गटार दुरुस्तीसाठी ₹८.५० लाख निधीस मंजुरी.',
     attendance_count: 142,
     is_past: true,
+  },
+];
+
+export const SEED_UTILITIES: UtilityStatus[] = [
+  {
+    id: 'water',
+    label_en: 'Water Supply',
+    label_mr: 'पाणीपुरवठा',
+    status: 'Normal',
+    detail_en: '6:30 AM – 8:30 AM supply regular across all wards.',
+    detail_mr: 'सकाळी ६:३० ते ८:३० सर्व वॉर्डमध्ये नियमित पाणीपुरवठा सुरू.',
+    updated_at: '2026-10-08T06:00:00Z',
+  },
+  {
+    id: 'electricity',
+    label_en: 'Electricity & Streetlights',
+    label_mr: 'वीज व पथदिवे',
+    status: 'Normal',
+    detail_en: 'MSEDCL feeder active; Ward 1–4 LEDs operational.',
+    detail_mr: 'महावितरण वीज पुरवठा सुरळीत; वॉर्ड १–४ पथदिवे सुरू.',
+    updated_at: '2026-10-08T06:00:00Z',
+  },
+  {
+    id: 'waste',
+    label_en: 'Waste Van',
+    label_mr: 'कचरा गाडी',
+    status: 'Normal',
+    detail_en: 'Ghantagadi MH-14-GP-101 currently serving Ward 2.',
+    detail_mr: 'घंटागाडी MH-14-GP-101 सध्या वॉर्ड २ मध्ये सेवा देत आहे.',
+    updated_at: '2026-10-08T07:30:00Z',
   },
 ];

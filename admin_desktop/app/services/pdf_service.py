@@ -97,3 +97,70 @@ class PDFReportService:
 
         doc.build(story)
         return out
+
+    def export_work_qr_poster(
+        self,
+        village_name: str,
+        work: dict[str, Any],
+        qr_url: str,
+        output_path: Path | None = None,
+    ) -> Path:
+        """Generate a printable Ward/Work Site Transparency QR Poster PDF using qrcode."""
+        import qrcode
+        from reportlab.platypus import Image as RLImage
+
+        EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        safe_code = work["work_code"].replace("/", "-")
+        out = output_path or (EXPORTS_DIR / f"QR_Poster_{safe_code}.pdf")
+        qr_img_path = EXPORTS_DIR / f"_tmp_qr_{safe_code}.png"
+        qrcode.make(qr_url).save(qr_img_path)
+
+        font_name = _register_devanagari_font()
+        doc = SimpleDocTemplate(str(out), pagesize=A4, rightMargin=42, leftMargin=42, topMargin=42, bottomMargin=42)
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle("QRTitle", parent=styles["Heading1"], fontName=font_name, fontSize=18, alignment=1, textColor=colors.HexColor("#1B7F4C"))
+        sub_style = ParagraphStyle("QRSub", parent=styles["Heading2"], fontName=font_name, fontSize=13, alignment=1, textColor=colors.HexColor("#0F172A"))
+        body_style = ParagraphStyle("QRBody", parent=styles["BodyText"], fontName=font_name, fontSize=11, leading=16, alignment=1)
+
+        story = [
+            Paragraph(f"माझी ग्रामपंचायत — {village_name}", title_style),
+            Paragraph("सार्वजनिक विकास काम पारदर्शकता फलक (Public Work Transparency Board)", sub_style),
+            Spacer(1, 14),
+            Paragraph(f"<b>{work['work_code']} • {work.get('title_mr') or work['title_en']}</b>", sub_style),
+            Paragraph(f"{work['title_en']} | Ward {work['ward']} ({work['location_text']})", body_style),
+            Spacer(1, 14),
+            RLImage(str(qr_img_path), width=200, height=200),
+            Spacer(1, 12),
+            Paragraph(
+                "<b>कामाची सद्यस्थिती, खर्च आणि छायाचित्रे पाहण्यासाठी हा QR कोड स्कॅन करा.</b><br/>"
+                "Scan to check live budget, progress %, contractor details &amp; verify work quality.",
+                body_style,
+            ),
+            Spacer(1, 14),
+        ]
+
+        info_table = Table(
+            [
+                ["Estimated Cost", f"Rs. {float(work['estimated_cost']):,.0f}"],
+                ["Department", str(work["department"])],
+                ["Contractor", str(work.get("contractor_name") or "-")],
+                ["Start / Target End", f"{work['start_date']}  →  {work['expected_end_date']}"],
+                ["Current Progress", f"{work['progress_percent']}% ({work['status']})"],
+                ["QR Portal Link", qr_url],
+            ],
+            colWidths=[150, 340],
+        )
+        info_table.setStyle(TableStyle([
+            ("FONTNAME", (0, 0), (-1, -1), font_name),
+            ("FONTSIZE", (0, 0), (-1, -1), 10),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#ECFDF5")),
+            ("PADDING", (0, 0), (-1, -1), 7),
+        ]))
+        story.append(info_table)
+        doc.build(story)
+        try:
+            qr_img_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return out

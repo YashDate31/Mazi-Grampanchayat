@@ -3,7 +3,11 @@ import { ComplaintDetailModal } from '../components/ComplaintDetailModal';
 import { ComplaintWizardModal } from '../components/ComplaintWizardModal';
 import { StatusPill } from '../components/StatusPill';
 import { useLanguage } from '../context/LanguageContext';
-import { getCitizenProfile, saveComplaintFeedback } from '../services/dataService';
+import {
+  getCitizenProfile,
+  saveComplaintFeedback,
+  verifyComplaintResolution,
+} from '../services/dataService';
 import type { Complaint, ComplaintStatus } from '../types/database';
 
 interface ComplaintsPageProps {
@@ -184,6 +188,11 @@ export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
         onClose={() => setSelected(null)}
         onSubmitFeedback={async (cid, rating, fb) => {
           const updated = await saveComplaintFeedback(cid, rating, fb);
+          onComplaintsUpdated(updated);
+          setSelected(updated.find((x) => x.id === cid) || null);
+        }}
+        onVerifyResolution={async (cid, confirmed, note) => {
+          const updated = await verifyComplaintResolution(cid, confirmed, note);
           onComplaintsUpdated(updated);
           setSelected(updated.find((x) => x.id === cid) || null);
         }}

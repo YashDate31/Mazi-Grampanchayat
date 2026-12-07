@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
-import uuid
-from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -13,9 +12,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.db.models import utc_now_iso
+from app.db.repositories.analytics_repo import AnalyticsRepository
 from app.db.repositories.complaint_repo import ComplaintRepository
 from app.db.repositories.scaffold_repos import ScaffoldRepositories
 from app.db.sqlite_manager import SQLiteManager
+from app.services.ai.base import AIService
+from app.services.ai.mock_ai_service import MockAIService
 
 
 class WebComplaintIn(BaseModel):
@@ -35,6 +37,19 @@ class FeedbackIn(BaseModel):
     feedback: str = ""
 
 
+class VerifyResolutionIn(BaseModel):
+    confirmed: bool
+    note: str = ""
+
+
+class WorkAuditIn(BaseModel):
+    verified: bool
+
+
+class VoiceTriageIn(BaseModel):
+    text: str
+
+
 class WebCertIn(BaseModel):
     applicant_name: str
     applicant_phone: str
@@ -43,8 +58,8 @@ class WebCertIn(BaseModel):
     docs: list[str] = []
 
 
-def create_bridge_app(db: SQLiteManager) -> FastAPI:
-    app = FastAPI(title="Mazi Grampanchayat Local Sync Bridge", version="1.0.0")
+def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) -> FastAPI:
+    app = FastAPI(title="Mazi Grampanchayat Local Sync Bridge", version="1.1.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -55,6 +70,8 @@ def create_bridge_app(db: SQLiteManager) -> FastAPI:
 
     comp_repo = ComplaintRepository(db)
     scaffold_repo = ScaffoldRepositories(db)
+    analytics_repo = AnalyticsRepository(db)
+    ai = ai_service or MockAIService(comp_repo, analytics_repo)
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
@@ -92,6 +109,7 @@ def create_bridge_app(db: SQLiteManager) -> FastAPI:
         for m in sabha:
             m["agenda_items"] = m.get("agenda", [])
             m["is_past"] = bool(m.get("is_past"))
+        utilities = scaffold_repo.list_utilities()
 
         return {
             "village": village,
@@ -103,6 +121,16 @@ def create_bridge_app(db: SQLiteManager) -> FastAPI:
             "finance": finance,
             "waste": waste,
             "sabha": sabha,
+            "utilities": utilities,
+        }
+
+    @app.post("/api/ai/triage")
+    def voice_triage(payload: VoiceTriageIn) -> dict[str, Any]:
+        res = ai.triage_complaint(payload.text)
+        ward_match = re.search(r"(?:ward|वॉर्ड)\s*(\d+)", payload.text, flags=re.IGNORECASE)
+        return {
+            **res.model_dump(),
+            "detected_ward": int(ward_match.group(1)) if ward_match else 3,
         }
 
     @app.post("/api/complaints")
@@ -137,7 +165,6 @@ def create_bridge_app(db: SQLiteManager) -> FastAPI:
             },
             actor_name=payload.citizen_name,
         )
-        # Mark source as web so Admin sees citizen web submissions clearly
         db.execute("UPDATE complaints SET source_channel = 'web' WHERE id = ?", (created["id"],))
         created["source_channel"] = "web"
         return created
@@ -152,6 +179,20 @@ def create_bridge_app(db: SQLiteManager) -> FastAPI:
             (max(1, min(5, payload.rating)), payload.feedback.strip(), utc_now_iso(), complaint_id),
         )
         return comp_repo.get_by_id(complaint_id) or row
+
+    @app.post("/api/complaints/{complaint_id}/verify")
+    def verify_resolution(complaint_id: str, payload: VerifyResolutionIn) -> dict[str, Any]:
+        updated = comp_repo.citizen_verify_resolution(complaint_id, payload.confirmed, payload.note)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Complaint not found")
+        return updated
+
+    @app.post("/api/works/{work_id}/audit")
+    def audit_work(work_id: str, payload: WorkAuditIn) -> dict[str, Any]:
+        updated = scaffold_repo.record_work_audit(work_id, payload.verified)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Work not found")
+        return updated
 
     @app.post("/api/certificates")
     def create_certificate(payload: WebCertIn) -> dict[str, Any]:

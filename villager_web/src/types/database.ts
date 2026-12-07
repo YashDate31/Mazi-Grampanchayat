@@ -53,12 +53,14 @@ export interface Complaint {
   description: string;
   description_mr: string;
   photo_urls: string[];
+  after_photo_urls?: string[];
   priority: 'Low' | 'Medium' | 'High' | 'Urgent';
   status: ComplaintStatus;
   assigned_department: string;
   sla_deadline: string;
   citizen_rating?: number | null;
   citizen_feedback?: string | null;
+  citizen_verified?: boolean | null;
   created_at: string;
   updated_at: string;
   timeline?: ComplaintTimelineEntry[];
@@ -80,6 +82,8 @@ export interface WorkItem {
   progress_percent: number;
   status: WorkStatus;
   photo_urls: string[];
+  verified_votes?: number;
+  flagged_votes?: number;
 }
 
 export interface Scheme {
@@ -144,6 +148,16 @@ export interface WasteSchedule {
   assigned_worker: string;
   vehicle_number: string;
   status: 'Pending' | 'In Progress' | 'Completed';
+}
+
+export interface UtilityStatus {
+  id: string;
+  label_en: string;
+  label_mr: string;
+  status: 'Normal' | 'Maintenance' | 'Fault';
+  detail_en: string;
+  detail_mr: string;
+  updated_at: string;
 }
 
 export interface GramSabhaMeeting {

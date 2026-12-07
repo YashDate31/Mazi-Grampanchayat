@@ -8,6 +8,7 @@ import type {
   LangCode,
   Notice,
   Scheme,
+  UtilityStatus,
   VillageProfile,
   WasteSchedule,
   WorkItem,
@@ -20,6 +21,7 @@ import {
   SEED_NOTICES,
   SEED_SABHA,
   SEED_SCHEMES,
+  SEED_UTILITIES,
   SEED_VILLAGE,
   SEED_WASTE,
   SEED_WORKS,
@@ -30,6 +32,7 @@ const BRIDGE_BASE = import.meta.env.VITE_LOCAL_BRIDGE_URL?.trim() || 'http://127
 
 // In-memory fallback store (used only if both Local Bridge and Supabase are unavailable)
 let memoryComplaints: Complaint[] = [...SEED_COMPLAINTS];
+let memoryWorks: WorkItem[] = [...SEED_WORKS];
 let memoryCertificates: CertificateApplication[] = [...SEED_CERTIFICATES];
 let memoryProfile: CitizenProfile = { ...SEED_CITIZEN };
 
@@ -43,7 +46,19 @@ export interface VillageSnapshot {
   finance: FinancialTransaction[];
   waste: WasteSchedule[];
   sabha: GramSabhaMeeting[];
+  utilities: UtilityStatus[];
   connectionMode: 'supabase' | 'local_bridge' | 'offline_memory';
+}
+
+export interface AITriageResult {
+  category: ComplaintCategory;
+  assigned_department: string;
+  priority: 'Low' | 'Medium' | 'High' | 'Urgent';
+  suggested_sla_days: number;
+  english_summary: string;
+  marathi_summary: string;
+  ai_reasoning: string;
+  detected_ward: number;
 }
 
 async function fetchBridgeJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -93,6 +108,7 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
         finance: (fRes.data as FinancialTransaction[])?.length ? (fRes.data as FinancialTransaction[]) : SEED_FINANCE,
         waste: (wsRes.data as WasteSchedule[])?.length ? (wsRes.data as WasteSchedule[]) : SEED_WASTE,
         sabha: (sbRes.data as GramSabhaMeeting[])?.length ? (sbRes.data as GramSabhaMeeting[]) : SEED_SABHA,
+        utilities: SEED_UTILITIES,
         connectionMode: 'supabase',
       };
     } catch {
@@ -104,20 +120,26 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
   try {
     const data = await fetchBridgeJson<Omit<VillageSnapshot, 'connectionMode'>>('/api/snapshot');
     memoryComplaints = data.complaints;
+    memoryWorks = data.works;
     memoryCertificates = data.certificates;
-    return { ...data, connectionMode: 'local_bridge' };
+    return {
+      ...data,
+      utilities: data.utilities?.length ? data.utilities : SEED_UTILITIES,
+      connectionMode: 'local_bridge',
+    };
   } catch {
     // 3. In-memory fallback (unit tests or standalone preview)
     return {
       village: SEED_VILLAGE,
       complaints: memoryComplaints,
-      works: SEED_WORKS,
+      works: memoryWorks,
       schemes: SEED_SCHEMES,
       notices: SEED_NOTICES,
       certificates: memoryCertificates,
       finance: SEED_FINANCE,
       waste: SEED_WASTE,
       sabha: SEED_SABHA,
+      utilities: SEED_UTILITIES,
       connectionMode: 'offline_memory',
     };
   }
@@ -284,4 +306,92 @@ export function getCitizenProfile(): CitizenProfile {
 
 export function saveCitizenProfile(profile: CitizenProfile): void {
   memoryProfile = { ...profile };
+}
+
+export async function triageVoiceComplaint(text: string): Promise<AITriageResult> {
+  try {
+    return await fetchBridgeJson<AITriageResult>('/api/ai/triage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+  } catch {
+    const low = text.toLowerCase();
+    let category: ComplaintCategory = 'Other';
+    let assigned_department = 'Gram Sevak';
+    if (/(water|pipe|पाणी|नळ|जलवाहिनी|टँकर)/.test(low)) {
+      category = 'Water Supply';
+      assigned_department = 'Water Dept.';
+    } else if (/(light|bulb|lamp|दिवा|पथदिवे|वीज)/.test(low)) {
+      category = 'Street Light';
+      assigned_department = 'Electricity Dept.';
+    } else if (/(road|pothole|रस्ता|खड्डा|डांबरी)/.test(low)) {
+      category = 'Road';
+      assigned_department = 'Road Dept.';
+    } else if (/(garbage|waste|clean|कचरा|स्वच्छता|गटार)/.test(low)) {
+      category = 'Sanitation';
+      assigned_department = 'Sanitation Worker';
+    }
+    const wardMatch = text.match(/(?:ward|वॉर्ड|प्रभाग)\s*(\d+)/i);
+    return {
+      category,
+      assigned_department,
+      priority: category === 'Water Supply' ? 'Urgent' : 'High',
+      suggested_sla_days: 3,
+      english_summary: text.slice(0, 72),
+      marathi_summary: text.slice(0, 72),
+      ai_reasoning: 'Offline voice keyword routing',
+      detected_ward: wardMatch ? Number(wardMatch[1]) : memoryProfile.ward || 1,
+    };
+  }
+}
+
+export async function verifyComplaintResolution(
+  complaintId: string,
+  confirmed: boolean,
+  note?: string
+): Promise<Complaint[]> {
+  try {
+    const updated = await fetchBridgeJson<Complaint>(`/api/complaints/${complaintId}/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed, note: note || '' }),
+    });
+    memoryComplaints = memoryComplaints.map((c) => (c.id === complaintId ? updated : c));
+    return memoryComplaints;
+  } catch {
+    memoryComplaints = memoryComplaints.map((c) =>
+      c.id === complaintId
+        ? {
+            ...c,
+            status: confirmed ? 'Resolved' : 'Pending',
+            citizen_verified: confirmed,
+            updated_at: new Date().toISOString(),
+          }
+        : c
+    );
+    return memoryComplaints;
+  }
+}
+
+export async function auditWorkQuality(workId: string, verified: boolean): Promise<WorkItem[]> {
+  try {
+    const updated = await fetchBridgeJson<WorkItem>(`/api/works/${workId}/audit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ verified }),
+    });
+    memoryWorks = memoryWorks.map((w) => (w.id === workId ? updated : w));
+    return memoryWorks;
+  } catch {
+    memoryWorks = memoryWorks.map((w) => {
+      if (w.id !== workId) return w;
+      return {
+        ...w,
+        verified_votes: (w.verified_votes || 0) + (verified ? 1 : 0),
+        flagged_votes: (w.flagged_votes || 0) + (verified ? 0 : 1),
+      };
+    });
+    return memoryWorks;
+  }
 }

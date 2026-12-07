@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppShell } from './components/AppShell';
 import { GramMitraDrawer } from './components/GramMitraDrawer';
+import { VoiceComplaintModal } from './components/VoiceComplaintModal';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { ComplaintsPage } from './pages/ComplaintsPage';
 import { HomePage } from './pages/HomePage';
@@ -20,23 +21,49 @@ import type { AppRoute } from './types/database';
 
 const VillagerAppInner: React.FC = () => {
   const { lang } = useLanguage();
-  const [route, setRoute] = useState<AppRoute>('home');
+  const initialWorkMatch =
+    typeof window !== 'undefined' ? window.location.hash.match(/#work=([^&]+)/) : null;
+  const [route, setRoute] = useState<AppRoute>(initialWorkMatch ? 'works' : 'home');
+  const [qrWorkId, setQrWorkId] = useState<string | null>(
+    initialWorkMatch ? decodeURIComponent(initialWorkMatch[1]) : null
+  );
   const [searchSeed, setSearchSeed] = useState('');
   const [mitraOpen, setMitraOpen] = useState(false);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<VillageSnapshot | null>(null);
   const lastSigRef = useRef('');
 
   useEffect(() => {
+    const onHashChange = () => {
+      const m = window.location.hash.match(/#work=([^&]+)/);
+      if (m) {
+        setQrWorkId(decodeURIComponent(m[1]));
+        setRoute('works');
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
     const applyIfChanged = (next: VillageSnapshot) => {
       const sig = JSON.stringify({
-        c: next.complaints.map((x) => [x.id, x.status, x.updated_at, x.citizen_rating]),
-        w: next.works.map((x) => [x.id, x.progress_percent, x.status]),
+        c: next.complaints.map((x) => [
+          x.id,
+          x.status,
+          x.updated_at,
+          x.citizen_rating,
+          x.citizen_verified,
+          x.after_photo_urls?.length || 0,
+        ]),
+        w: next.works.map((x) => [x.id, x.progress_percent, x.status, x.verified_votes, x.flagged_votes]),
         n: next.notices.map((x) => x.id),
         s: next.schemes.map((x) => [x.id, x.is_active]),
         cert: next.certificates.map((x) => [x.id, x.status]),
         f: next.finance.length,
         sb: next.sabha.map((x) => [x.id, x.is_past]),
         ws: next.waste.map((x) => [x.id, x.status]),
+        ut: (next.utilities || []).map((x) => [x.id, x.status, x.updated_at]),
         m: next.connectionMode,
       });
       if (sig !== lastSigRef.current) {
@@ -129,7 +156,12 @@ const VillagerAppInner: React.FC = () => {
       onOpenGramMitra={() => setMitraOpen(true)}
     >
       {route === 'home' && (
-        <HomePage snapshot={snapshot} onNavigate={setRoute} onSearchSubmit={handleHomeSearch} />
+        <HomePage
+          snapshot={snapshot}
+          onNavigate={setRoute}
+          onSearchSubmit={handleHomeSearch}
+          onOpenVoiceReport={() => setVoiceModalOpen(true)}
+        />
       )}
       {route === 'services' && (
         <ServicesPage helplinePhone={snapshot.village.helpline_phone} onNavigate={setRoute} />
@@ -147,7 +179,14 @@ const VillagerAppInner: React.FC = () => {
         />
       )}
       {route === 'schemes' && <SchemesPage schemes={snapshot.schemes} />}
-      {route === 'works' && <WorksFinancePage works={snapshot.works} finance={snapshot.finance} />}
+      {route === 'works' && (
+        <WorksFinancePage
+          works={snapshot.works}
+          finance={snapshot.finance}
+          initialWorkId={qrWorkId}
+          onWorksUpdated={(list) => setSnapshot((prev) => (prev ? { ...prev, works: list } : prev))}
+        />
+      )}
       {route === 'certificates' && (
         <CertificatesPage
           certificates={snapshot.certificates}
@@ -168,6 +207,14 @@ const VillagerAppInner: React.FC = () => {
       )}
 
       <GramMitraDrawer open={mitraOpen} onClose={() => setMitraOpen(false)} snapshot={snapshot} />
+      <VoiceComplaintModal
+        open={voiceModalOpen}
+        onClose={() => setVoiceModalOpen(false)}
+        onCreated={(c) => {
+          setSnapshot((prev) => (prev ? { ...prev, complaints: [c, ...prev.complaints] } : prev));
+          setRoute('complaints');
+        }}
+      />
     </AppShell>
   );
 };

@@ -8,9 +8,15 @@ interface HomePageProps {
   snapshot: VillageSnapshot;
   onNavigate: (route: AppRoute) => void;
   onSearchSubmit: (query: string) => void;
+  onOpenVoiceReport?: () => void;
 }
 
-export const HomePage: React.FC<HomePageProps> = ({ snapshot, onNavigate, onSearchSubmit }) => {
+export const HomePage: React.FC<HomePageProps> = ({
+  snapshot,
+  onNavigate,
+  onSearchSubmit,
+  onOpenVoiceReport,
+}) => {
   const { lang, t } = useLanguage();
   const [searchText, setSearchText] = useState('');
   const [listening, setListening] = useState(false);
@@ -94,6 +100,71 @@ export const HomePage: React.FC<HomePageProps> = ({ snapshot, onNavigate, onSear
             </button>
           )}
         </form>
+
+        {/* 2B. Feature #3: One-Tap Marathi Voice Complaint Button */}
+        <button
+          type="button"
+          onClick={() => onOpenVoiceReport?.()}
+          className="w-full rounded-xl bg-gradient-to-r from-primary to-[#1b7a4a] text-on-primary px-4 py-3 shadow-sm flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
+        >
+          <div className="flex items-center gap-3 text-left">
+            <span className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[22px]">mic</span>
+            </span>
+            <div>
+              <div className="text-[14.5px] font-bold leading-tight">{t('voiceReportBtn')}</div>
+              <div className="text-[11.5px] opacity-90">{t('voiceReportSub')}</div>
+            </div>
+          </div>
+          <span className="material-symbols-outlined text-[20px]">arrow_forward</span>
+        </button>
+
+        {/* 2C. Feature #6: Live Village Utility Status + 1-Tap SOS */}
+        <section aria-label={t('utilityStripTitle')} className="bg-surface-container border border-outline rounded-xl p-3 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-bold text-on-surface">{t('utilityStripTitle')}</span>
+            <div className="flex items-center gap-1.5">
+              <a
+                href="tel:108"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-tile-rose text-error text-[10.5px] font-bold"
+              >
+                <span className="material-symbols-outlined text-[13px]">emergency</span>
+                {t('sosAmbulance')}
+              </a>
+              <a
+                href={`tel:${snapshot.village.helpline_phone || '18002330000'}`}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-container text-primary text-[10.5px] font-bold"
+              >
+                <span className="material-symbols-outlined text-[13px]">call</span>
+                {t('sosOffice')}
+              </a>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {(snapshot.utilities || []).slice(0, 3).map((u) => {
+              const badgeColor =
+                u.status === 'Normal'
+                  ? 'bg-primary-container text-primary'
+                  : u.status === 'Maintenance'
+                    ? 'bg-warning-container text-warning'
+                    : 'bg-tile-rose text-error';
+              return (
+                <div
+                  key={u.id}
+                  title={lang === 'mr' ? u.detail_mr : u.detail_en}
+                  className="rounded-lg bg-surface border border-outline-variant p-2 flex flex-col gap-1"
+                >
+                  <div className="text-[11px] font-bold text-on-surface truncate">
+                    {lang === 'mr' ? u.label_mr : u.label_en}
+                  </div>
+                  <span className={`self-start px-1.5 py-0.5 rounded text-[10px] font-bold ${badgeColor}`}>
+                    {u.status}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
 
         {/* 3. 2x2 Quick Service Grid */}
         <section aria-label="Quick Services">

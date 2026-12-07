@@ -210,14 +210,15 @@ class NewComplaintDialog(QDialog):
 
 
 class ComplaintDetailDialog(QDialog):
-    """View complaint details, timeline, and update status/assignment (triggers Auto-SMS)."""
+    """View complaint details, before/after proof photos, timeline, and update status/assignment."""
 
     def __init__(self, row: dict[str, Any], can_delete: bool = False, parent=None) -> None:
         super().__init__(parent)
         self.row = row
         self.delete_requested = False
+        self.after_photos = list(row.get("after_photo_urls") or [])
         self.setWindowTitle(f"Complaint {row['ticket_number']} — Details & Action")
-        self.setMinimumWidth(540)
+        self.setMinimumWidth(560)
 
         root = QVBoxLayout(self)
         root.setSpacing(10)
@@ -246,14 +247,46 @@ class ComplaintDetailDialog(QDialog):
             ai_box.setStyleSheet("background:#EFF6FF; color:#1E3A8A; border-radius:8px; padding:8px; font-size:12px;")
             root.addWidget(ai_box)
 
+        # Before / After Photo Proof Strip
         photos = row.get("photo_urls") or []
-        if photos:
-            pix = pixmap_from_src(photos[0])
-            if pix:
-                ph_lbl = QLabel()
-                ph_lbl.setPixmap(pix.scaled(220, 120, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-                ph_lbl.setStyleSheet("border:1px solid #E2E8F0; border-radius:8px; padding:4px; background:#F8FAFC;")
-                root.addWidget(ph_lbl)
+        if photos or self.after_photos:
+            ph_row = QHBoxLayout()
+            if photos:
+                pix = pixmap_from_src(photos[0])
+                if pix:
+                    b_col = QVBoxLayout()
+                    b_col.addWidget(QLabel("<b>Before (Citizen):</b>"))
+                    b_lbl = QLabel()
+                    b_lbl.setPixmap(pix.scaled(190, 105, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                    b_lbl.setStyleSheet("border:1px solid #E2E8F0; border-radius:8px; padding:3px; background:#F8FAFC;")
+                    b_col.addWidget(b_lbl)
+                    ph_row.addLayout(b_col)
+            if self.after_photos:
+                apix = pixmap_from_src(self.after_photos[0])
+                if apix:
+                    a_col = QVBoxLayout()
+                    a_col.addWidget(QLabel("<b>After (Official Proof):</b>"))
+                    a_lbl = QLabel()
+                    a_lbl.setPixmap(apix.scaled(190, 105, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                    a_lbl.setStyleSheet("border:1px solid #86EFAC; border-radius:8px; padding:3px; background:#F0FDF4;")
+                    a_col.addWidget(a_lbl)
+                    ph_row.addLayout(a_col)
+            ph_row.addStretch(1)
+            root.addLayout(ph_row)
+
+        if row.get("citizen_verified") is not None:
+            ver_ok = bool(row["citizen_verified"])
+            v_lbl = QLabel(
+                "✅ <b>Citizen Sign-Off:</b> Confirmed fixed by citizen"
+                if ver_ok
+                else "🔄 <b>Citizen Re-opened:</b> Citizen reported work incomplete!"
+            )
+            v_lbl.setStyleSheet(
+                "background:#DCFCE7;color:#15803D;border-radius:8px;padding:7px;font-size:12px;"
+                if ver_ok
+                else "background:#FEE2E2;color:#B91C1C;border-radius:8px;padding:7px;font-size:12px;"
+            )
+            root.addWidget(v_lbl)
 
         if row.get("citizen_rating"):
             stars = "★" * int(row["citizen_rating"])
@@ -277,15 +310,25 @@ class ComplaintDetailDialog(QDialog):
         self.notes_in = QLineEdit(row.get("resolution_notes", ""))
         self.notes_in.setPlaceholderText("Resolution or assignment note...")
 
+        after_row = QHBoxLayout()
+        self.after_lbl = QLabel(f"{len(self.after_photos)} proof photo(s)" if self.after_photos else "No after-work photo")
+        self.after_lbl.setStyleSheet("font-size:11.5px;color:#64748B;")
+        after_btn = QPushButton("Attach After Proof")
+        after_btn.setObjectName("SecondaryBtn")
+        after_btn.clicked.connect(self._pick_after_photo)
+        after_row.addWidget(self.after_lbl, 1)
+        after_row.addWidget(after_btn)
+
         form.addRow("Status:", self.status_in)
         form.addRow("Assigned Dept:", self.dept_in)
         form.addRow("Priority:", self.prio_in)
         form.addRow("Official Note:", self.notes_in)
+        form.addRow("After-Work Proof:", after_row)
         root.addLayout(form)
 
         if row.get("timeline"):
             root.addWidget(QLabel("<b>Timeline History:</b>"))
-            for t in row["timeline"]:
+            for t in row["timeline"][-4:]:
                 item = QLabel(f"• [{t['created_at'][:10]}] <b>{t['stage_title_en']}</b> ({t['stage_title_mr']}) — {t['note']}")
                 item.setWordWrap(True)
                 item.setStyleSheet("font-size: 11.5px; color: #475569;")
@@ -307,6 +350,12 @@ class ComplaintDetailDialog(QDialog):
         btns.addWidget(cancel)
         btns.addWidget(save)
         root.addLayout(btns)
+
+    def _pick_after_photo(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Select After-Work Proof Photo", "", "Images (*.png *.jpg *.jpeg)")
+        if path:
+            self.after_photos = [path]
+            self.after_lbl.setText(Path(path).name)
 
     def _confirm_delete(self) -> None:
         reply = QMessageBox.question(
@@ -596,6 +645,7 @@ class ComplaintsView(QWidget):
                 priority=dlg.prio_in.currentText(),
                 resolution_notes=dlg.notes_in.text(),
                 actor_name=self.session.full_name,
+                after_photo_urls=dlg.after_photos,
             )
             sms_res = self.sms_service.notify_complaint_updated(
                 phone=updated["citizen_phone"],

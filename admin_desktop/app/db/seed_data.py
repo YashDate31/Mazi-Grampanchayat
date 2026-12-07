@@ -56,8 +56,25 @@ def _ensure_sample_photos() -> dict[str, str]:
     return paths
 
 
+def _seed_utilities(db: SQLiteManager) -> None:
+    now = _iso()
+    rows = [
+        ("water", "Water Supply", "पाणीपुरवठा", "Normal", "Morning 7:00 - 10:00 AM normal supply", "सकाळी ७ ते १० नियमित पाणीपुरवठा सुरू", now),
+        ("electricity", "Electricity", "वीज पुरवठा", "Normal", "All 6 wards 3-phase supply normal", "सर्व ६ वॉर्डमध्ये वीज पुरवठा सुरळीत", now),
+        ("waste", "Waste Van", "घंटागाडी", "Maintenance", "Active in Ward 2 School Area", "वॉर्ड २ शाळा परिसरात घंटागाडी सुरू", now),
+    ]
+    db.executemany(
+        """
+        INSERT OR IGNORE INTO utility_status (id, label_en, label_mr, status, detail_en, detail_mr, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        rows,
+    )
+
+
 def seed_if_empty(db: SQLiteManager) -> None:
     """Populate realistic Maharashtra village data on first run."""
+    _seed_utilities(db)
     existing = db.query_one("SELECT COUNT(*) AS cnt FROM complaints")
     if existing and int(existing["cnt"]) > 0:
         return

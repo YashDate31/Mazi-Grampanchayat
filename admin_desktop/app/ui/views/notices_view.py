@@ -24,11 +24,123 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.db.repositories.complaint_repo import ComplaintRepository
 from app.db.repositories.notice_repo import NoticeRepository
 from app.i18n.translator import Translator
 from app.services.ai.base import AIService
 from app.services.sms.sms_service import SMSService
 from app.ui.components.status_badge import badge_cell
+
+
+class SMSSimulatorDialog(QDialog):
+    """Feature #7: Interactive 2-Way Keypad Phone SMS Simulator (₹0 Live Demo)."""
+
+    def __init__(self, db, ai_service: AIService, sms_service: SMSService, on_new_complaint, parent=None) -> None:
+        super().__init__(parent)
+        self.db = db
+        self.ai_service = ai_service
+        self.sms_service = sms_service
+        self.on_new_complaint = on_new_complaint
+        self.setWindowTitle("2-Way Keypad Phone SMS Simulator (Pillar 4)")
+        self.setMinimumWidth(520)
+
+        root = QVBoxLayout(self)
+        root.setSpacing(10)
+        info = QLabel(
+            "Simulate a villager using a ₹1,000 keypad phone (no smartphone / no internet) texting the Gram Panchayat SMS gateway."
+        )
+        info.setWordWrap(True)
+        info.setStyleSheet("color:#475569;font-size:12px;")
+        root.addWidget(info)
+
+        form = QFormLayout()
+        self.phone_in = QLineEdit("+91 9876543210")
+        self.sms_in = QLineEdit()
+        self.sms_in.setPlaceholderText("Type: STATUS #GP2026-0487  |  YOJANA SHETKARI  |  TAKRAR Ward 4 pani band")
+        form.addRow("Villager Phone:", self.phone_in)
+        form.addRow("Incoming SMS:", self.sms_in)
+        root.addLayout(form)
+
+        quick_row = QHBoxLayout()
+        for label, txt in (
+            ("Check Ticket", "STATUS #GP2026-0487"),
+            ("Find Scheme", "YOJANA SHETKARI"),
+            ("File Complaint", "TAKRAR Ward 4 pani yet nahi"),
+        ):
+            b = QPushButton(label)
+            b.setObjectName("SecondaryBtn")
+            b.clicked.connect(lambda _=False, s=txt: self.sms_in.setText(s))
+            quick_row.addWidget(b)
+        root.addLayout(quick_row)
+
+        send_btn = QPushButton("📲 Simulate Incoming SMS & Auto-Reply")
+        send_btn.setObjectName("PrimaryBtn")
+        send_btn.clicked.connect(self._process_sms)
+        root.addWidget(send_btn)
+
+        self.phone_screen = QLabel("Keypad Phone Screen:\nWaiting for SMS...")
+        self.phone_screen.setWordWrap(True)
+        self.phone_screen.setStyleSheet(
+            "background:#0F172A; color:#86EFAC; font-family:Consolas, monospace; "
+            "border-radius:10px; padding:14px; font-size:12.5px; min-height:110px;"
+        )
+        root.addWidget(self.phone_screen)
+
+        close_btn = QPushButton("Close")
+        close_btn.setObjectName("SecondaryBtn")
+        close_btn.clicked.connect(self.accept)
+        root.addWidget(close_btn, alignment=Qt.AlignmentFlag.AlignRight)
+
+    def _process_sms(self) -> None:
+        raw = self.sms_in.text().strip()
+        phone = self.phone_in.text().strip() or "+91 9876543210"
+        if not raw:
+            return
+        self.sms_service.repo.insert_sms_log(phone, raw, "inbound_sms", "keypad_simulator", "received", direction="inbound")
+        upper = raw.upper()
+
+        if upper.startswith("STATUS"):
+            import re
+            m = re.search(r"(\d{4})", raw)
+            ticket = m.group(1) if m else "0487"
+            row = self.db.query_one("SELECT ticket_number, status, assigned_department FROM complaints WHERE ticket_number LIKE ?", (f"%{ticket}%",))
+            if row:
+                reply = f"माझी ग्रा.पं.: {row['ticket_number']} स्थिती '{row['status']}' ({row['assigned_department']})."
+            else:
+                reply = f"माझी ग्रा.पं.: तक्रार क्रमांक {ticket} सापडला नाही."
+        elif upper.startswith("YOJANA"):
+            rows = self.db.query_all("SELECT name_mr, benefit_amount_text FROM schemes WHERE is_active = 1 LIMIT 2")
+            items = ", ".join(f"{r['name_mr']} ({r['benefit_amount_text']})" for r in rows)
+            reply = f"माझी ग्रा.पं. योजना: {items}"[:160]
+        else:
+            # TAKRAR / general complaint via AI triage
+            import re
+            ward_m = re.search(r"(?:ward|वॉर्ड)\s*(\d+)", raw, flags=re.IGNORECASE)
+            ward = int(ward_m.group(1)) if ward_m else 3
+            triage = self.ai_service.triage_complaint(raw)
+            comp_repo = ComplaintRepository(self.db)
+            created = comp_repo.create({
+                "citizen_name": "SMS Citizen",
+                "citizen_phone": phone,
+                "citizen_preferred_lang": "mr",
+                "ward": ward,
+                "location_text": f"Ward {ward} (via SMS)",
+                "category": triage.category,
+                "title": triage.english_summary[:60],
+                "title_mr": triage.marathi_summary[:60],
+                "description": raw,
+                "description_mr": raw,
+                "assigned_department": triage.assigned_department,
+                "priority": triage.priority,
+                "sla_days": triage.suggested_sla_days,
+                "is_ai_triaged": True,
+            }, actor_name="SMS Gateway")
+            self.db.execute("UPDATE complaints SET source_channel = 'sms' WHERE id = ?", (created["id"],))
+            reply = f"माझी ग्रा.पं.: तुमची तक्रार {created['ticket_number']} नोंदवली ({triage.assigned_department})."
+            self.on_new_complaint()
+
+        self.sms_service._dispatch(phone, reply, "inbound_reply", None, None)
+        self.phone_screen.setText(f"[INCOMING -> GP]: {raw}\n\n[AUTO-REPLY -> {phone}]:\n{reply}")
 
 
 class CreateNoticeDialog(QDialog):
@@ -197,10 +309,16 @@ class NoticesView(QWidget):
         col.addWidget(self.sub_lbl)
         hdr.addLayout(col, 1)
 
+        self.sim_btn = QPushButton("📱 2-Way SMS Simulator")
+        self.sim_btn.setObjectName("SecondaryBtn")
+        self.sim_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sim_btn.clicked.connect(self._open_sms_simulator)
+
         self.create_btn = QPushButton(self.translator.tr("create_notice"))
         self.create_btn.setObjectName("PrimaryBtn")
         self.create_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.create_btn.clicked.connect(self._create_notice)
+        hdr.addWidget(self.sim_btn)
         hdr.addWidget(self.create_btn)
         root.addLayout(hdr)
 
@@ -265,6 +383,10 @@ class NoticesView(QWidget):
                 row["id"],
             )
             self.notify_cb(f"SMS broadcast resent via {res.adapter_name}.", "success")
+
+    def _open_sms_simulator(self) -> None:
+        dlg = SMSSimulatorDialog(self.repo.db, self.ai_service, self.sms_service, self.on_data_changed, self)
+        dlg.exec()
 
     def _create_notice(self) -> None:
         dlg = CreateNoticeDialog(self.ai_service, self)
