@@ -96,7 +96,7 @@ class MainWindow(QMainWindow):
             "dashboard": DashboardView(self.analytics_repo, self.scaffold_repo, translator, session, self._navigate),
             "complaints": ComplaintsView(self.complaint_repo, ai_service, sms_service, translator, session, self.show_toast, self._on_data_changed),
             "certificates": CertificatesView(self.scaffold_repo, sms_service, self.show_toast, self._on_data_changed),
-            "schemes": SchemesView(self.scheme_repo, translator, self.show_toast, self._on_data_changed),
+            "schemes": SchemesView(self.scheme_repo, translator, self.show_toast, self._on_data_changed, sms_service),
             "finance": FinanceView(self.scaffold_repo, self.show_toast, self._on_data_changed),
             "works": WorksView(self.work_repo, translator, self.show_toast, self._on_data_changed),
             "waste": WasteView(self.scaffold_repo, self.show_toast),

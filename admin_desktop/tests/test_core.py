@@ -303,4 +303,20 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
     assert AndroidGatewayAdapter._clean_url("172.18.192.51:8082") == "http://172.18.192.51:8082"
     assert AndroidGatewayAdapter._clean_phone("+91 98765 43210") == "+919876543210"
 
+    # 12. Instant SMS broadcast on adding a new Government Scheme
+    new_sch = scheme_repo.create({
+        "name_en": "Village Solar Yojana",
+        "name_mr": "गाव सौर योजना",
+        "category": "Energy",
+        "department": "Energy",
+        "description_en": "Solar grant for homes",
+        "benefit_amount_text": "₹50,000",
+        "eligibility_en": "All villagers",
+        "eligibility_mr": "सर्व ग्रामस्थ",
+        "required_documents_en": ["Residence Proof"],
+    })
+    sch_sms = sms.broadcast_new_scheme(new_sch)
+    assert len(sch_sms) >= 1
+    assert any(log["event_type"] == "scheme_added" for log in scaffold_repo.list_sms_logs())
+
     db.close()

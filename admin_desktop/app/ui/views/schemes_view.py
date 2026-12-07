@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from app.db.repositories.scheme_repo import SchemeRepository
 from app.i18n.translator import Translator
+from app.services.sms.sms_service import SMSService
 from app.ui.components.status_badge import badge_cell
 
 
@@ -113,12 +114,14 @@ class SchemesView(QWidget):
         translator: Translator,
         notify_cb: Callable[[str, str], None],
         on_data_changed: Callable[[], None],
+        sms_service: SMSService | None = None,
     ) -> None:
         super().__init__()
         self.repo = repo
         self.translator = translator
         self.notify_cb = notify_cb
         self.on_data_changed = on_data_changed
+        self.sms_service = sms_service
         self._active_filter = "All"
 
         root = QVBoxLayout(self)
@@ -219,9 +222,14 @@ class SchemesView(QWidget):
         dlg = SchemeFormDialog(None, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             s = self.repo.create(dlg.get_data())
+            sent_info = ""
+            if self.sms_service:
+                results = self.sms_service.broadcast_new_scheme(s)
+                ok_cnt = sum(1 for r in results if r.success)
+                sent_info = f" SMS sent to {ok_cnt}/{len(results)} villager(s) via {self.sms_service.active_adapter_name}."
             self.refresh()
             self.on_data_changed()
-            self.notify_cb(f"Scheme '{s['name_en']}' added.", "success")
+            self.notify_cb(f"Scheme '{s['name_en']}' added.{sent_info}", "success")
 
     def _edit_scheme(self, row: dict[str, Any]) -> None:
         dlg = SchemeFormDialog(row, self)
