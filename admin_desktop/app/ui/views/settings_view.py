@@ -235,16 +235,7 @@ class SettingsView(QWidget):
     def _test_sms(self) -> None:
         self._apply_sms_settings()
         target = self.test_phone.text().strip()
-        if len("".join(c for c in target if c.isdigit())) >= 10:
-            res = self.sms_service._dispatch(
-                target,
-                "माझी ग्रामपंचायत: Traccar SMS Gateway चाचणी संदेश यशस्वी.",
-                "test_sms",
-                None,
-                None,
-            )
-        else:
-            res = self.sms_service.broadcast_notice("माझी ग्रामपंचायत: चाचणी SMS संदेश यशस्वी.", "Test")
+        res = self.sms_service.send_test_sms(target)
         self.refresh()
         self.notify_cb(f"Test SMS via '{res.adapter_name}': {res.status} ({res.detail})", "success" if res.success else "warning")
 

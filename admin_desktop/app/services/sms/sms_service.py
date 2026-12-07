@@ -45,6 +45,25 @@ class SMSService:
     def active_adapter_name(self) -> str:
         return self._adapter.name
 
+    def _gp_header(self, lang: str = "mr") -> str:
+        vp = self.repo.get_village_profile()
+        if lang == "en":
+            v_en = (vp.get("village_name_en") or self.settings.village_name_en or "Awasari Khurd").strip()
+            return f"Grampanchayat {v_en}"
+        v_mr = (vp.get("village_name_mr") or self.settings.village_name_mr or "अवसरी खुर्द").strip()
+        return f"ग्रामपंचायत {v_mr}"
+
+    def send_test_sms(self, phone: str | None = None) -> SMSResult:
+        hdr = self._gp_header("mr")
+        msg = (
+            f"【{hdr}】\n"
+            "डिजिटल SMS सेवा यशस्वीरित्या सुरू आहे.\n"
+            "- माझी ग्रामपंचायत कार्यालय"
+        )
+        if phone and len("".join(c for c in phone if c.isdigit())) >= 10:
+            return self._dispatch(phone, msg, "test_sms", None, None)
+        return self.broadcast_notice("डिजिटल SMS चाचणी संदेश यशस्वी.", "Test")
+
     def notify_complaint_created(
         self,
         phone: str,
@@ -54,10 +73,22 @@ class SMSService:
         lang: str = "mr",
         complaint_id: str | None = None,
     ) -> SMSResult:
+        hdr = self._gp_header(lang)
         if lang == "en":
-            msg = f"Mazi GP: Complaint {ticket_no} registered. Dept: {department}. SLA: {sla_date[:10]}."
+            msg = (
+                f"[{hdr}]\n"
+                f"Complaint Registered: {ticket_no}\n"
+                f"Dept: {department}\n"
+                f"Est. Resolution: {sla_date[:10]}"
+            )
         else:
-            msg = f"माझी ग्रामपंचायत: तुमची तक्रार {ticket_no} नोंदवली आहे. विभाग: {department}. मुदत: {sla_date[:10]}."
+            msg = (
+                f"【{hdr}】\n"
+                f"तक्रार नोंदणी यशस्वी!\n"
+                f"क्रमांक: {ticket_no}\n"
+                f"विभाग: {department}\n"
+                f"अपेक्षित मुदत: {sla_date[:10]}"
+            )
         return self._dispatch(phone, msg, "complaint_created", "complaints", complaint_id)
 
     def notify_complaint_updated(
@@ -69,11 +100,22 @@ class SMSService:
         lang: str = "mr",
         complaint_id: str | None = None,
     ) -> SMSResult:
+        hdr = self._gp_header(lang)
         if lang == "en":
-            msg = f"Mazi GP: Complaint {ticket_no} updated to '{status}' ({department})."
+            msg = (
+                f"[{hdr}]\n"
+                f"Complaint Update ({ticket_no})\n"
+                f"Status: {status}\n"
+                f"Dept: {department}"
+            )
         else:
             st_mr = STATUS_MR.get(status, status)
-            msg = f"माझी ग्रामपंचायत: तक्रार {ticket_no} ची स्थिती '{st_mr}' झाली आहे ({department})."
+            msg = (
+                f"【{hdr}】\n"
+                f"तक्रार अद्ययावत ({ticket_no})\n"
+                f"स्थिती: {st_mr}\n"
+                f"विभाग: {department}"
+            )
         return self._dispatch(phone, msg, "status_updated", "complaints", complaint_id)
 
     def list_broadcast_recipients(self) -> list[str]:
@@ -109,10 +151,17 @@ class SMSService:
 
     def broadcast_new_scheme(self, scheme: dict[str, Any]) -> list[SMSResult]:
         """Instantly SMS all approved villagers when a new Government Scheme is added."""
+        hdr = self._gp_header("mr")
         name = (scheme.get("name_mr") or scheme.get("name_en") or "").strip()
         benefit = (scheme.get("benefit_amount_text") or "").strip()
         elig = (scheme.get("eligibility_mr") or scheme.get("eligibility_en") or "").strip()
-        msg = f"माझी ग्रामपंचायत: नवीन योजना - {name}! लाभ: {benefit}. पात्रता: {elig}."[:160]
+        msg = (
+            f"【{hdr}】\n"
+            f"नवीन योजना: {name}\n"
+            f"लाभ: {benefit}\n"
+            f"पात्रता: {elig}\n"
+            f"अधिक माहितीसाठी पोर्टल पहा."
+        )
 
         recipients = self.list_broadcast_recipients()
         if not recipients:
@@ -123,7 +172,9 @@ class SMSService:
         ]
 
     def broadcast_notice(self, message_mr: str, target_audience: str, notice_id: str | None = None) -> SMSResult:
-        msg = message_mr[:160]
+        hdr = self._gp_header("mr")
+        clean_body = message_mr.strip()
+        msg = clean_body if clean_body.startswith("【") else f"【{hdr} — सूचना】\n{clean_body}"
         if self._adapter.name != "mock":
             recipients = self.list_broadcast_recipients()
             if recipients:
@@ -142,9 +193,15 @@ class SMSService:
         status: str,
         cert_id: str | None = None,
     ) -> SMSResult:
+        hdr = self._gp_header("mr")
         st_mr = STATUS_MR.get(status, status)
-        msg = f"माझी ग्रामपंचायत: तुमचा {cert_type} अर्ज ({app_no}) '{st_mr}' झाला आहे."
-        return self._dispatch(phone, msg[:160], "certificate_updated", "certificate_applications", cert_id)
+        msg = (
+            f"【{hdr}】\n"
+            f"दाखला अर्ज स्थिती: {st_mr}\n"
+            f"प्रकार: {cert_type}\n"
+            f"अर्ज क्र.: {app_no}"
+        )
+        return self._dispatch(phone, msg, "certificate_updated", "certificate_applications", cert_id)
 
     def _dispatch(
         self,
