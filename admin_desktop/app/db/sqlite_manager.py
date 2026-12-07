@@ -237,6 +237,22 @@ CREATE TABLE IF NOT EXISTS utility_status (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS citizen_accounts (
+    id TEXT PRIMARY KEY,
+    full_name TEXT NOT NULL,
+    voter_id TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    phone TEXT DEFAULT '',
+    ward INTEGER NOT NULL DEFAULT 1,
+    photo_data_url TEXT DEFAULT '',
+    approval_status TEXT NOT NULL DEFAULT 'Pending',
+    rejection_reason TEXT DEFAULT '',
+    reviewed_by TEXT DEFAULT '',
+    reviewed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sync_queue (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     entity_type TEXT NOT NULL,

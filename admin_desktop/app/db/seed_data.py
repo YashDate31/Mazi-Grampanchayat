@@ -72,9 +72,81 @@ def _seed_utilities(db: SQLiteManager) -> None:
     )
 
 
+def _seed_citizen_accounts(db: SQLiteManager) -> None:
+    existing = db.query_one("SELECT COUNT(*) AS cnt FROM citizen_accounts")
+    if existing and int(existing["cnt"]) > 0:
+        return
+    import hashlib
+    import secrets
+
+    def _hash_pw(pw: str) -> str:
+        salt = secrets.token_hex(8)
+        digest = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), salt.encode("utf-8"), 100000).hex()
+        return f"pbkdf2${salt}${digest}"
+
+    now = _iso()
+    rows = [
+        (
+            str(uuid.uuid4()),
+            "अनिल पाटील",
+            "MH20260001",
+            _hash_pw("1234"),
+            "+91 9876543210",
+            3,
+            "",
+            "Approved",
+            "",
+            "Sarpanch (Suresh Patil)",
+            now,
+            now,
+            now,
+        ),
+        (
+            str(uuid.uuid4()),
+            "राहुल शिंदे",
+            "MH20260002",
+            _hash_pw("1234"),
+            "+91 9822112233",
+            2,
+            "",
+            "Approved",
+            "",
+            "Sarpanch (Suresh Patil)",
+            now,
+            now,
+            now,
+        ),
+        (
+            str(uuid.uuid4()),
+            "सुनीता जाधव",
+            "MH20260099",
+            _hash_pw("1234"),
+            "+91 9765001122",
+            4,
+            "",
+            "Pending",
+            "",
+            "",
+            None,
+            now,
+            now,
+        ),
+    ]
+    db.executemany(
+        """
+        INSERT OR IGNORE INTO citizen_accounts (
+            id, full_name, voter_id, password_hash, phone, ward, photo_data_url,
+            approval_status, rejection_reason, reviewed_by, reviewed_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        rows,
+    )
+
+
 def seed_if_empty(db: SQLiteManager) -> None:
     """Populate realistic Maharashtra village data on first run."""
     _seed_utilities(db)
+    _seed_citizen_accounts(db)
     existing = db.query_one("SELECT COUNT(*) AS cnt FROM complaints")
     if existing and int(existing["cnt"]) > 0:
         return

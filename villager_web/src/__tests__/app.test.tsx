@@ -3,17 +3,35 @@ import { describe, expect, it } from 'vitest';
 import App from '../App';
 
 describe('Mazi Grampanchayat Villager Mobile Web App', () => {
-  it('renders Marathi Home screen, toggles to English, navigates tabs, and checks AI Gram Mitra', async () => {
+  it('registers without photo, logs in with verified Voter ID, switches language, and verifies core flows', async () => {
     render(<App />);
 
     await waitFor(() => {
       expect(screen.getByText('माझी ग्रामपंचायत')).toBeInTheDocument();
     });
 
-    // Switch Marathi -> English
+    // Switch Marathi -> English on Login/Register screen
     fireEvent.click(screen.getByLabelText('भाषा बदला / Switch Language'));
     expect(screen.getByText('Mazi Grampanchayat')).toBeInTheDocument();
-    expect(screen.getByText('File Complaint')).toBeInTheDocument();
+
+    // Test Citizen Registration without optional photo -> Pending Admin Verification
+    fireEvent.click(screen.getByText('Register'));
+    fireEvent.change(screen.getByPlaceholderText(/Ramesh Patil/i), { target: { value: 'Kiran Pawar' } });
+    fireEvent.change(screen.getByPlaceholderText(/MH12345678/i), { target: { value: 'MH20268888' } });
+    fireEvent.change(screen.getByPlaceholderText('••••'), { target: { value: 'pass123' } });
+    fireEvent.click(screen.getByText('Submit Registration'));
+    await waitFor(() => {
+      expect(screen.getByText(/Pending Admin Verification/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Back'));
+
+    // Log in with existing approved demo Voter ID (MH20260001 / 1234)
+    fireEvent.click(screen.getByText(/Fill Demo Citizen/i));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Login' })[1]);
+
+    await waitFor(() => {
+      expect(screen.getByText('File Complaint')).toBeInTheDocument();
+    });
 
     // Navigate to Complaints tab & check seeded ticket
     fireEvent.click(screen.getByText('Complaints'));
@@ -53,6 +71,13 @@ describe('Mazi Grampanchayat Villager Mobile Web App', () => {
     fireEvent.click(screen.getByText('Verify Quality 👍'));
     await waitFor(() => {
       expect(screen.getByText(/audit vote was recorded/i)).toBeInTheDocument();
+    });
+
+    // Open Profile and verify Logout returns to Login screen
+    fireEvent.click(screen.getByLabelText('Profile'));
+    fireEvent.click(screen.getByText('Logout'));
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Login' }).length).toBeGreaterThan(0);
     });
   });
 });

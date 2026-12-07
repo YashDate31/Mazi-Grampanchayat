@@ -1,5 +1,6 @@
 import type {
   CertificateApplication,
+  CitizenAccount,
   CitizenProfile,
   Complaint,
   ComplaintCategory,
@@ -35,6 +36,18 @@ let memoryComplaints: Complaint[] = [...SEED_COMPLAINTS];
 let memoryWorks: WorkItem[] = [...SEED_WORKS];
 let memoryCertificates: CertificateApplication[] = [...SEED_CERTIFICATES];
 let memoryProfile: CitizenProfile = { ...SEED_CITIZEN };
+let memoryCitizenAccounts: Array<CitizenAccount & { password: string }> = [
+  {
+    id: 'cit-demo-1',
+    full_name: 'अनिल पाटील',
+    voter_id: 'MH20260001',
+    password: '1234',
+    phone: '+91 9876543210',
+    ward: 3,
+    photo_data_url: '',
+    approval_status: 'Approved',
+  },
+];
 
 export interface VillageSnapshot {
   village: VillageProfile;
@@ -393,5 +406,108 @@ export async function auditWorkQuality(workId: string, verified: boolean): Promi
       };
     });
     return memoryWorks;
+  }
+}
+
+export interface CitizenAuthResult {
+  status: 'Pending' | 'Approved' | 'Rejected';
+  user: CitizenAccount;
+}
+
+export async function loginCitizenAccount(identifier: string, password: string): Promise<CitizenAuthResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2200);
+  try {
+    const res = await fetch(`${BRIDGE_BASE}/api/citizens/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, password }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { detail?: string };
+      throw new Error(errBody.detail || `HTTP ${res.status}`);
+    }
+    return (await res.json()) as CitizenAuthResult;
+  } catch (err) {
+    if (err instanceof Error && (err.message.includes('not found') || err.message.includes('password'))) {
+      throw err;
+    }
+    const clean = identifier.trim().toLowerCase();
+    const match = memoryCitizenAccounts.find(
+      (c) => c.voter_id.toLowerCase() === clean || c.full_name.toLowerCase() === clean
+    );
+    if (!match) {
+      throw new Error('Account not found. Please register first.');
+    }
+    if (match.password !== password) {
+      throw new Error('Incorrect password.');
+    }
+    const { password: _pw, ...safeUser } = match;
+    void _pw;
+    return { status: safeUser.approval_status, user: safeUser };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function registerCitizenAccount(input: {
+  full_name: string;
+  voter_id: string;
+  password: string;
+  phone?: string;
+  ward?: number;
+  photo_data_url?: string;
+}): Promise<CitizenAuthResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch(`${BRIDGE_BASE}/api/citizens/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { detail?: string };
+      throw new Error(errBody.detail || `HTTP ${res.status}`);
+    }
+    return (await res.json()) as CitizenAuthResult;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('already registered')) {
+      throw err;
+    }
+    const cleanVid = input.voter_id.trim().toUpperCase();
+    if (memoryCitizenAccounts.some((c) => c.voter_id.toUpperCase() === cleanVid)) {
+      throw new Error('Voter ID is already registered.');
+    }
+    const created: CitizenAccount & { password: string } = {
+      id: `cit-${Date.now()}`,
+      full_name: input.full_name.trim(),
+      voter_id: cleanVid,
+      password: input.password,
+      phone: input.phone || '',
+      ward: input.ward || 1,
+      photo_data_url: input.photo_data_url || '',
+      approval_status: 'Pending',
+    };
+    memoryCitizenAccounts = [created, ...memoryCitizenAccounts];
+    const { password: _pw, ...safeUser } = created;
+    void _pw;
+    return { status: 'Pending', user: safeUser };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function checkCitizenApprovalStatus(voterId: string): Promise<CitizenAuthResult | null> {
+  try {
+    return await fetchBridgeJson<CitizenAuthResult>(`/api/citizens/status/${encodeURIComponent(voterId)}`);
+  } catch {
+    const match = memoryCitizenAccounts.find((c) => c.voter_id.toUpperCase() === voterId.trim().toUpperCase());
+    if (!match) return null;
+    const { password: _pw, ...safeUser } = match;
+    void _pw;
+    return { status: safeUser.approval_status, user: safeUser };
   }
 }

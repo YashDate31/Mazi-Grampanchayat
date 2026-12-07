@@ -1,18 +1,22 @@
 import React, { useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { getCitizenProfile, saveCitizenProfile } from '../services/dataService';
-import type { CitizenProfile } from '../types/database';
+import type { CitizenAccount, CitizenProfile } from '../types/database';
 
 interface ProfilePageProps {
   myComplaintsCount: number;
   myCertificatesCount: number;
   connectionMode: 'supabase' | 'local_bridge' | 'offline_memory';
+  loggedInUser?: CitizenAccount | null;
+  onLogout?: () => void;
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({
   myComplaintsCount,
   myCertificatesCount,
   connectionMode,
+  loggedInUser,
+  onLogout,
 }) => {
   const { lang, setLang, t } = useLanguage();
   const [profile, setProfile] = useState<CitizenProfile>(() => getCitizenProfile());
@@ -42,12 +46,23 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       <h1 className="text-[20px] font-bold text-on-surface">{t('profileTitle')}</h1>
 
       <div className="bg-surface-container border border-outline rounded-lg p-4 flex items-center gap-3.5">
-        <div className="w-14 h-14 rounded-full bg-primary text-on-primary flex items-center justify-center text-[22px] font-bold shrink-0">
-          {profile.full_name.slice(0, 1)}
-        </div>
+        {loggedInUser?.photo_data_url ? (
+          <img
+            src={loggedInUser.photo_data_url}
+            alt={profile.full_name}
+            className="w-14 h-14 rounded-full object-cover border border-primary shrink-0"
+          />
+        ) : (
+          <div className="w-14 h-14 rounded-full bg-primary text-on-primary flex items-center justify-center text-[22px] font-bold shrink-0">
+            {profile.full_name.slice(0, 1)}
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <div className="text-[16px] font-bold text-on-surface truncate">{profile.full_name}</div>
-          <div className="text-[12.5px] font-metric text-on-surface-variant">{profile.phone}</div>
+          <div className="text-[12.5px] font-metric text-on-surface-variant">
+            {loggedInUser?.voter_id ? `Voter ID: ${loggedInUser.voter_id} • ` : ''}
+            {profile.phone}
+          </div>
           <div className="text-[12px] text-primary font-semibold mt-0.5">
             {lang === 'mr'
               ? `अवसरी खुर्द, वॉर्ड ${profile.ward}, ता. आंबेगाव`
@@ -151,6 +166,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         <div className="text-center text-[12px] font-semibold text-success">
           {lang === 'mr' ? 'बदल जतन केले ✓' : 'Saved ✓'}
         </div>
+      )}
+
+      {onLogout && (
+        <button
+          type="button"
+          onClick={onLogout}
+          className="w-full py-2.5 rounded-lg bg-tile-rose text-error border border-error/30 text-[13.5px] font-bold"
+        >
+          {t('logoutBtn')}
+        </button>
       )}
     </div>
   );

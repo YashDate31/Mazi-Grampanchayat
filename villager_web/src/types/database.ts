@@ -180,6 +180,17 @@ export interface CitizenProfile {
   sms_alerts_enabled: boolean;
 }
 
+export interface CitizenAccount {
+  id: string;
+  full_name: string;
+  voter_id: string;
+  phone: string;
+  ward: number;
+  photo_data_url?: string;
+  approval_status: 'Pending' | 'Approved' | 'Rejected';
+  rejection_reason?: string;
+}
+
 export type AppRoute =
   | 'home'
   | 'services'

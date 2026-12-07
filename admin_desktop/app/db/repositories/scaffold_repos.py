@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -389,3 +392,100 @@ class ScaffoldRepositories:
             (utc_now_iso(), work_id),
         )
         return self.db.query_one("SELECT * FROM works WHERE id = ?", (work_id,))
+
+    # --- Villager Web Citizen Registration & Admin Verification ---
+    @staticmethod
+    def _hash_password(password: str) -> str:
+        salt = secrets.token_hex(8)
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100000).hex()
+        return f"pbkdf2${salt}${digest}"
+
+    @staticmethod
+    def _verify_password(password: str, stored_hash: str) -> bool:
+        parts = stored_hash.split("$")
+        if len(parts) != 3 or parts[0] != "pbkdf2":
+            return False
+        _, salt, expected_hex = parts
+        candidate = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100000).hex()
+        return hmac.compare_digest(candidate, expected_hex)
+
+    @staticmethod
+    def _safe_citizen(row: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in row.items() if k != "password_hash"}
+
+    def list_citizen_accounts(self) -> list[dict[str, Any]]:
+        rows = self.db.query_all(
+            """
+            SELECT * FROM citizen_accounts
+            ORDER BY CASE approval_status WHEN 'Pending' THEN 0 WHEN 'Approved' THEN 1 ELSE 2 END,
+                     created_at DESC
+            """
+        )
+        return [self._safe_citizen(r) for r in rows]
+
+    def get_citizen_account_by_voter_id(self, voter_id: str) -> dict[str, Any] | None:
+        clean_vid = voter_id.strip().upper()
+        row = self.db.query_one("SELECT * FROM citizen_accounts WHERE UPPER(voter_id) = ?", (clean_vid,))
+        return self._safe_citizen(row) if row else None
+
+    def register_citizen_account(self, data: dict[str, Any]) -> dict[str, Any]:
+        clean_vid = data["voter_id"].strip().upper()
+        existing = self.db.query_one("SELECT id FROM citizen_accounts WHERE UPPER(voter_id) = ?", (clean_vid,))
+        if existing:
+            raise ValueError("Voter ID is already registered.")
+        cid = str(uuid.uuid4())
+        now = utc_now_iso()
+        self.db.execute(
+            """
+            INSERT INTO citizen_accounts (
+                id, full_name, voter_id, password_hash, phone, ward, photo_data_url,
+                approval_status, rejection_reason, reviewed_by, reviewed_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending', '', '', NULL, ?, ?)
+            """,
+            (
+                cid,
+                data["full_name"].strip(),
+                clean_vid,
+                self._hash_password(data["password"]),
+                (data.get("phone") or "").strip(),
+                int(data.get("ward") or 1),
+                data.get("photo_data_url") or "",
+                now,
+                now,
+            ),
+        )
+        row = self.db.query_one("SELECT * FROM citizen_accounts WHERE id = ?", (cid,))
+        assert row is not None
+        return self._safe_citizen(row)
+
+    def authenticate_citizen(self, identifier: str, password: str) -> tuple[str, dict[str, Any] | None]:
+        ident = identifier.strip()
+        row = self.db.query_one(
+            "SELECT * FROM citizen_accounts WHERE UPPER(voter_id) = UPPER(?) OR LOWER(full_name) = LOWER(?)",
+            (ident, ident),
+        )
+        if not row:
+            return ("not_found", None)
+        if not self._verify_password(password, row["password_hash"]):
+            return ("wrong_password", None)
+        return ("ok", self._safe_citizen(row))
+
+    def review_citizen_account(
+        self,
+        citizen_id: str,
+        approved: bool,
+        reviewer_name: str = "Admin",
+        reason: str = "",
+    ) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        status = "Approved" if approved else "Rejected"
+        self.db.execute(
+            """
+            UPDATE citizen_accounts
+            SET approval_status = ?, rejection_reason = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (status, "" if approved else reason.strip(), reviewer_name, now, now, citizen_id),
+        )
+        row = self.db.query_one("SELECT * FROM citizen_accounts WHERE id = ?", (citizen_id,))
+        return self._safe_citizen(row) if row else None

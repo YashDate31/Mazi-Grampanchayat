@@ -451,3 +451,20 @@ CREATE POLICY "Officials manage waste" ON waste_schedules FOR ALL USING (is_panc
 CREATE POLICY "Officials manage sabha" ON gram_sabha_meetings FOR ALL USING (is_panchayat_official());
 CREATE POLICY "Officials read sms logs" ON sms_logs FOR SELECT USING (is_panchayat_official());
 CREATE POLICY "Officials insert sms logs" ON sms_logs FOR INSERT WITH CHECK (is_panchayat_official());
+
+-- Villager Web Accounts (Voter ID + optional photo + Admin approval)
+CREATE TABLE IF NOT EXISTS citizen_accounts (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    full_name TEXT NOT NULL,
+    voter_id TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    phone TEXT DEFAULT '',
+    ward INT NOT NULL DEFAULT 1,
+    photo_data_url TEXT DEFAULT '',
+    approval_status TEXT NOT NULL DEFAULT 'Pending' CHECK (approval_status IN ('Pending', 'Approved', 'Rejected')),
+    rejection_reason TEXT DEFAULT '',
+    reviewed_by TEXT DEFAULT '',
+    reviewed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

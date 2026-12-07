@@ -73,7 +73,8 @@ class AnalyticsRepository:
         cert = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM certificate_applications") or {}
         wrk = self.db.query_one("SELECT COALESCE(MAX(updated_at), '') AS m FROM works") or {}
         utl = self.db.query_one("SELECT COALESCE(MAX(updated_at), '') AS m FROM utility_status") or {}
-        return f"{c.get('n', 0)}:{c.get('m', '')}|{cert.get('n', 0)}:{cert.get('m', '')}|{wrk.get('m', '')}|{utl.get('m', '')}"
+        cit = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM citizen_accounts") or {}
+        return f"{c.get('n', 0)}:{c.get('m', '')}|{cert.get('n', 0)}:{cert.get('m', '')}|{wrk.get('m', '')}|{utl.get('m', '')}|{cit.get('n', 0)}:{cit.get('m', '')}"
 
     # --- Read-Only Tools for Admin AI Copilot ---
     def get_complaint_stats_by_ward(self, ward: int | None = None, status: str | None = None) -> list[dict[str, Any]]:

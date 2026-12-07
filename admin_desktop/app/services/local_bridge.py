@@ -58,6 +58,20 @@ class WebCertIn(BaseModel):
     docs: list[str] = []
 
 
+class CitizenRegisterIn(BaseModel):
+    full_name: str
+    voter_id: str
+    password: str
+    phone: str = ""
+    ward: int = 1
+    photo_data_url: str = ""
+
+
+class CitizenLoginIn(BaseModel):
+    identifier: str
+    password: str
+
+
 def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) -> FastAPI:
     app = FastAPI(title="Mazi Grampanchayat Local Sync Bridge", version="1.1.0")
     app.add_middleware(
@@ -208,6 +222,33 @@ def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) ->
         )
         created["submitted_doc_checklist"] = created.get("docs", [])
         return created
+
+    @app.post("/api/citizens/register")
+    def register_citizen(payload: CitizenRegisterIn) -> dict[str, Any]:
+        if not payload.full_name.strip() or not payload.voter_id.strip() or not payload.password:
+            raise HTTPException(status_code=400, detail="Name, Voter ID, and password are required.")
+        try:
+            user = scaffold_repo.register_citizen_account(payload.model_dump())
+            return {"status": "Pending", "user": user}
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/citizens/login")
+    def login_citizen(payload: CitizenLoginIn) -> dict[str, Any]:
+        outcome, user = scaffold_repo.authenticate_citizen(payload.identifier, payload.password)
+        if outcome == "not_found":
+            raise HTTPException(status_code=404, detail="Account not found. Please register first.")
+        if outcome == "wrong_password":
+            raise HTTPException(status_code=401, detail="Incorrect password.")
+        assert user is not None
+        return {"status": user["approval_status"], "user": user}
+
+    @app.get("/api/citizens/status/{voter_id}")
+    def citizen_status(voter_id: str) -> dict[str, Any]:
+        user = scaffold_repo.get_citizen_account_by_voter_id(voter_id)
+        if not user:
+            raise HTTPException(status_code=404, detail="Voter ID not found.")
+        return {"status": user["approval_status"], "user": user}
 
     return app
 

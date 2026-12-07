@@ -3,6 +3,7 @@ import { AppShell } from './components/AppShell';
 import { GramMitraDrawer } from './components/GramMitraDrawer';
 import { VoiceComplaintModal } from './components/VoiceComplaintModal';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
+import { AuthPage } from './pages/AuthPage';
 import { ComplaintsPage } from './pages/ComplaintsPage';
 import { HomePage } from './pages/HomePage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -17,10 +18,11 @@ import {
 import { ServicesPage } from './pages/ServicesPage';
 import { getCitizenProfile, loadVillageSnapshot, type VillageSnapshot } from './services/dataService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
-import type { AppRoute } from './types/database';
+import type { AppRoute, CitizenAccount } from './types/database';
 
 const VillagerAppInner: React.FC = () => {
   const { lang } = useLanguage();
+  const [authUser, setAuthUser] = useState<CitizenAccount | null>(null);
   const initialWorkMatch =
     typeof window !== 'undefined' ? window.location.hash.match(/#work=([^&]+)/) : null;
   const [route, setRoute] = useState<AppRoute>(initialWorkMatch ? 'works' : 'home');
@@ -117,6 +119,19 @@ const VillagerAppInner: React.FC = () => {
   }
 
   const villageName = lang === 'mr' ? snapshot.village.village_name_mr : snapshot.village.village_name_en;
+
+  if (!authUser) {
+    return (
+      <AuthPage
+        villageName={villageName}
+        onAuthenticated={(user) => {
+          setAuthUser(user);
+          if (!initialWorkMatch) setRoute('home');
+        }}
+      />
+    );
+  }
+
   const citizenPhone = getCitizenProfile().phone.replace(/\D/g, '').slice(-10);
   const myComplaintsCount = snapshot.complaints.filter((c) =>
     c.citizen_phone.replace(/\D/g, '').endsWith(citizenPhone)
@@ -203,6 +218,8 @@ const VillagerAppInner: React.FC = () => {
           myComplaintsCount={myComplaintsCount}
           myCertificatesCount={myCertsCount}
           connectionMode={snapshot.connectionMode}
+          loggedInUser={authUser}
+          onLogout={() => setAuthUser(null)}
         />
       )}
 

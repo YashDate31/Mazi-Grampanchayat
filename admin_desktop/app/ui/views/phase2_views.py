@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -14,12 +15,14 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QSpinBox,
     QTabBar,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,
@@ -31,6 +34,7 @@ from app.db.repositories.scaffold_repos import ScaffoldRepositories
 from app.services.sms.sms_service import SMSService
 from app.ui.components.charts import CategoryExpenseDonutWidget, FinanceTrendChartWidget
 from app.ui.components.kpi_card import KpiCard
+from app.ui.components.photo_lightbox import PhotoLightbox, pixmap_from_src
 from app.ui.components.smooth_scroll import SmoothScrollArea
 from app.ui.components.status_badge import badge_cell
 
@@ -762,13 +766,37 @@ class UsersView(QWidget):
         root.setSpacing(12)
         hdr_lay, _ = _crumb_and_header(
             "🏠 Dashboard  ›  Manage Users",
-            "Manage Users & Role-Based Access",
-            "Panchayat officials (Sarpanch, Gram Sevak, Staff, Admin) synced with Supabase RLS roles",
+            "Citizen Verification & Users (RBAC)",
+            "Approve or reject Villager Web registration requests (Voter ID & Photo) and manage Panchayat staff",
             "+ Add Official",
             self._add_user,
         )
         root.addLayout(hdr_lay)
 
+        self.tabs = QTabWidget()
+
+        # Tab 1: Villager Web Registration Verification
+        cit_tab = QWidget()
+        cit_lay = QVBoxLayout(cit_tab)
+        cit_lay.setContentsMargins(6, 8, 6, 6)
+        self.cit_table = QTableWidget(0, 6)
+        self.cit_table.setShowGrid(False)
+        self.cit_table.setHorizontalHeaderLabels(["Photo", "Full Name", "Voter ID", "Ward / Phone", "Status", "Verify Action"])
+        self.cit_table.verticalHeader().setVisible(False)
+        self.cit_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.cit_table.setColumnWidth(0, 74)
+        self.cit_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.cit_table.setColumnWidth(2, 130)
+        self.cit_table.setColumnWidth(3, 145)
+        self.cit_table.setColumnWidth(4, 115)
+        self.cit_table.setColumnWidth(5, 175)
+        cit_lay.addWidget(self.cit_table, 1)
+        self.tabs.addTab(cit_tab, "Citizen Registrations")
+
+        # Tab 2: Panchayat Officials (RBAC)
+        staff_tab = QWidget()
+        staff_lay = QVBoxLayout(staff_tab)
+        staff_lay.setContentsMargins(6, 8, 6, 6)
         self.table = QTableWidget(0, 7)
         self.table.setShowGrid(False)
         self.table.setHorizontalHeaderLabels(["Full Name", "Role", "Department", "Ward", "Phone", "Status", "Action"])
@@ -778,10 +806,14 @@ class UsersView(QWidget):
         self.table.setColumnWidth(1, 145)
         self.table.setColumnWidth(5, 100)
         self.table.setColumnWidth(6, 115)
-        root.addWidget(self.table, 1)
+        staff_lay.addWidget(self.table, 1)
+        self.tabs.addTab(staff_tab, "Panchayat Officials")
+
+        root.addWidget(self.tabs, 1)
         self.refresh()
 
     def refresh(self) -> None:
+        self._refresh_citizens()
         rows = self.repo.list_users()
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
@@ -814,6 +846,78 @@ class UsersView(QWidget):
             btn.clicked.connect(lambda _=False, uid=r["id"]: self._toggle(uid))
             wl.addWidget(btn)
             self.table.setCellWidget(i, 6, wrap)
+
+    def _refresh_citizens(self) -> None:
+        citizens = self.repo.list_citizen_accounts()
+        pending_cnt = sum(1 for c in citizens if c["approval_status"] == "Pending")
+        self.tabs.setTabText(0, f"Citizen Registrations ({pending_cnt} Pending)" if pending_cnt else "Citizen Registrations")
+        self.cit_table.setRowCount(len(citizens))
+        for i, c in enumerate(citizens):
+            self.cit_table.setRowHeight(i, 60)
+
+            photo_wrap = QWidget()
+            pl = QHBoxLayout(photo_wrap)
+            pl.setContentsMargins(4, 4, 4, 4)
+            photo_src = c.get("photo_data_url") or ""
+            pix = pixmap_from_src(photo_src)
+            if pix:
+                pbtn = QPushButton()
+                pbtn.setFixedSize(48, 48)
+                pbtn.setStyleSheet("padding:0; border:1px solid #CBD5E1; border-radius:6px; background:#F8FAFC;")
+                pbtn.setToolTip("Click to inspect citizen photo")
+                pbtn.setIcon(QIcon(pix.scaled(46, 46, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)))
+                pbtn.setIconSize(pbtn.size())
+                pbtn.clicked.connect(
+                    lambda _=False, src=photo_src, nm=c["full_name"]: PhotoLightbox(src, f"Citizen Photo — {nm}", self).exec()
+                )
+                pl.addWidget(pbtn)
+            else:
+                lbl = QLabel("No Photo")
+                lbl.setStyleSheet("color:#64748B; font-size:11px;")
+                pl.addWidget(lbl)
+            self.cit_table.setCellWidget(i, 0, photo_wrap)
+
+            name_txt = c["full_name"]
+            if c.get("rejection_reason"):
+                name_txt += f"\nReason: {c['rejection_reason']}"
+            self.cit_table.setItem(i, 1, QTableWidgetItem(name_txt))
+            self.cit_table.setItem(i, 2, QTableWidgetItem(c["voter_id"]))
+            self.cit_table.setItem(i, 3, QTableWidgetItem(f"Ward {c.get('ward', 1)} • {c.get('phone') or '-'}"))
+            self.cit_table.setCellWidget(i, 4, badge_cell(c["approval_status"]))
+
+            act_wrap = QWidget()
+            al = QHBoxLayout(act_wrap)
+            al.setContentsMargins(4, 4, 4, 4)
+            al.setSpacing(6)
+            acc_btn = QPushButton("Accept")
+            acc_btn.setObjectName("PrimaryBtn")
+            acc_btn.setEnabled(c["approval_status"] != "Approved")
+            acc_btn.clicked.connect(lambda _=False, cid=c["id"]: self._review_citizen(cid, True))
+            rej_btn = QPushButton("Reject")
+            rej_btn.setObjectName("SecondaryBtn")
+            rej_btn.setEnabled(c["approval_status"] != "Rejected")
+            rej_btn.clicked.connect(lambda _=False, cid=c["id"]: self._review_citizen(cid, False))
+            al.addWidget(acc_btn)
+            al.addWidget(rej_btn)
+            self.cit_table.setCellWidget(i, 5, act_wrap)
+
+    def _review_citizen(self, citizen_id: str, approved: bool) -> None:
+        reason = ""
+        if not approved:
+            text, ok = QInputDialog.getText(
+                self,
+                "Reject Citizen Registration",
+                "Optional reason (shown to citizen):",
+                text="Voter ID details did not match village records",
+            )
+            if not ok:
+                return
+            reason = text.strip()
+        updated = self.repo.review_citizen_account(citizen_id, approved, reviewer_name="Admin", reason=reason)
+        self.refresh()
+        if updated:
+            verb = "accepted" if approved else "rejected"
+            self.notify_cb(f"Citizen '{updated['full_name']}' ({updated['voter_id']}) {verb}.", "success" if approved else "warning")
 
     def _add_user(self) -> None:
         dlg = NewUserDialog(self)

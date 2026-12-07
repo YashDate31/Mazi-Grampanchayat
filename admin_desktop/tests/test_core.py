@@ -252,4 +252,38 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
     )
     assert Path(qr_pdf).exists() and Path(qr_pdf).stat().st_size > 1000
 
+    # 10. Citizen Registration (optional photo), Admin Accept/Reject & Login checks
+    reg = client.post("/api/citizens/register", json={
+        "full_name": "Kiran Pawar",
+        "voter_id": "mh20267777",
+        "password": "secret",
+        "ward": 4,
+    })
+    assert reg.status_code == 200
+    assert reg.json()["status"] == "Pending"
+    cid = reg.json()["user"]["id"]
+
+    # Duplicate Voter ID blocked
+    dup_reg = client.post("/api/citizens/register", json={
+        "full_name": "Kiran Duplicate",
+        "voter_id": "MH20267777",
+        "password": "secret",
+    })
+    assert dup_reg.status_code == 409
+
+    # Login before approval returns Pending; wrong password returns 401; unknown returns 404
+    assert client.post("/api/citizens/login", json={"identifier": "MH20267777", "password": "secret"}).json()["status"] == "Pending"
+    assert client.post("/api/citizens/login", json={"identifier": "MH20267777", "password": "bad"}).status_code == 401
+    assert client.post("/api/citizens/login", json={"identifier": "NOBODY", "password": "secret"}).status_code == 404
+
+    # Admin Reject then Accept
+    scaffold_repo.review_citizen_account(cid, approved=False, reviewer_name="Admin", reason="Check ward")
+    rej_login = client.post("/api/citizens/login", json={"identifier": "Kiran Pawar", "password": "secret"}).json()
+    assert rej_login["status"] == "Rejected"
+    assert rej_login["user"]["rejection_reason"] == "Check ward"
+
+    scaffold_repo.review_citizen_account(cid, approved=True, reviewer_name="Admin")
+    app_login = client.post("/api/citizens/login", json={"identifier": "MH20267777", "password": "secret"}).json()
+    assert app_login["status"] == "Approved"
+
     db.close()
