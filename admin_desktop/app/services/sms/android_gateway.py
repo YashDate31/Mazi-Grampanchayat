@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
 
 from app.services.sms.base import SMSAdapter, SMSResult
@@ -38,7 +40,7 @@ class AndroidGatewayAdapter(SMSAdapter):
         if len(digits) < 10:
             return SMSResult(False, self.name, "failed", f"Invalid phone '{phone}' (need 10+ digits)")
 
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json; charset=utf-8"}
         token = self.token.strip()
         if token:
             # Traccar SMS Gateway (port 8082) expects the raw Local Service token in Authorization header
@@ -46,10 +48,12 @@ class AndroidGatewayAdapter(SMSAdapter):
                 headers["Authorization"] = token
             else:
                 headers["Authorization"] = f"Bearer {token}"
+        # Use ensure_ascii=True (\uXXXX escapes) so Android HTTP servers without UTF-8 fallback still decode Marathi cleanly
+        payload_bytes = json.dumps({"to": clean_phone, "message": message}, ensure_ascii=True).encode("ascii")
         try:
             resp = httpx.post(
                 url,
-                json={"to": clean_phone, "message": message},
+                content=payload_bytes,
                 headers=headers,
                 timeout=8.0,
             )
