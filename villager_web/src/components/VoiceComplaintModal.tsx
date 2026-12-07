@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import {
   createCitizenComplaint,
@@ -7,7 +7,7 @@ import {
   type AITriageResult,
 } from '../services/dataService';
 import { isVoiceInputSupported, speakText, startVoiceInput } from '../services/voiceService';
-import type { Complaint } from '../types/database';
+import type { Complaint, LangCode } from '../types/database';
 
 interface VoiceComplaintModalProps {
   open: boolean;
@@ -18,27 +18,63 @@ interface VoiceComplaintModalProps {
 export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, onClose, onCreated }) => {
   const { lang, t } = useLanguage();
   const profile = getCitizenProfile();
+  // Default speech recognition to Marathi (mr-IN) so Marathi speakers get Devanagari text even in English UI
+  const [voiceLang, setVoiceLang] = useState<LangCode>('mr');
   const [transcript, setTranscript] = useState('');
   const [listening, setListening] = useState(false);
   const [triage, setTriage] = useState<AITriageResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const stopRef = useRef<(() => void) | null>(null);
+  const latestTextRef = useRef('');
+
+  useEffect(() => {
+    if (!open) {
+      stopRef.current?.();
+      stopRef.current = null;
+      setListening(false);
+    }
+  }, [open]);
 
   if (!open) return null;
 
   const voiceSupported = isVoiceInputSupported();
 
-  const handleListen = () => {
+  const handleToggleListen = () => {
+    if (listening) {
+      stopRef.current?.();
+      stopRef.current = null;
+      setListening(false);
+      return;
+    }
+
     setError('');
     setListening(true);
-    startVoiceInput(
-      lang,
-      async (txt) => {
+    latestTextRef.current = '';
+    stopRef.current = startVoiceInput(
+      voiceLang,
+      (txt) => {
+        latestTextRef.current = txt;
         setTranscript(txt);
-        const res = await triageVoiceComplaint(txt);
-        setTriage(res);
       },
-      () => setListening(false)
+      async (errCode) => {
+        stopRef.current = null;
+        setListening(false);
+        if (errCode === 'not-allowed') {
+          setError(
+            lang === 'mr'
+              ? 'माइकची परवानगी नाकारली आहे. ब्राउझर सेटिंगमधून Microphone Allow करा.'
+              : 'Microphone permission denied. Allow microphone access in browser settings.'
+          );
+          return;
+        }
+        const captured = latestTextRef.current.trim();
+        if (captured) {
+          const res = await triageVoiceComplaint(captured);
+          setTriage(res);
+        }
+      },
+      { continuous: true }
     );
   };
 
@@ -102,11 +138,32 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
           </button>
         </div>
 
-        <div className="flex flex-col items-center gap-2 py-2">
+        <div className="flex flex-col items-center gap-2 py-1">
+          <div className="inline-flex rounded-full bg-surface border border-outline p-0.5 text-[11.5px] font-bold">
+            <button
+              type="button"
+              onClick={() => setVoiceLang('mr')}
+              className={`px-3 py-1 rounded-full transition-colors ${
+                voiceLang === 'mr' ? 'bg-primary text-on-primary' : 'text-on-surface-variant'
+              }`}
+            >
+              मराठी बोला (mr-IN)
+            </button>
+            <button
+              type="button"
+              onClick={() => setVoiceLang('en')}
+              className={`px-3 py-1 rounded-full transition-colors ${
+                voiceLang === 'en' ? 'bg-primary text-on-primary' : 'text-on-surface-variant'
+              }`}
+            >
+              Speak English (en-IN)
+            </button>
+          </div>
+
           <button
             type="button"
             disabled={!voiceSupported}
-            onClick={handleListen}
+            onClick={handleToggleListen}
             className={`w-20 h-20 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 ${
               listening
                 ? 'bg-error text-white animate-pulse'
@@ -115,9 +172,17 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
                   : 'bg-surface border border-outline text-muted'
             }`}
           >
-            <span className="material-symbols-outlined text-[32px]">mic</span>
+            <span className="material-symbols-outlined text-[32px]">
+              {listening ? 'stop' : 'mic'}
+            </span>
             <span className="text-[10px] font-bold">
-              {listening ? (lang === 'mr' ? 'ऐकत आहे...' : 'Listening') : lang === 'mr' ? 'बोला' : 'Speak'}
+              {listening
+                ? voiceLang === 'mr'
+                  ? 'थांबा (Stop)'
+                  : 'Stop'
+                : voiceLang === 'mr'
+                  ? 'मराठी बोला'
+                  : 'Speak'}
             </span>
           </button>
           {!voiceSupported && (
