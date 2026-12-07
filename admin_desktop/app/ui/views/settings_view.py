@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Callable
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -24,6 +25,7 @@ from app.db.repositories.scaffold_repos import ScaffoldRepositories
 from app.db.sqlite_manager import SQLiteManager
 from app.services.ai.base import AIService
 from app.services.sms.sms_service import SMSService
+from app.ui.components.smooth_scroll import SmoothScrollArea
 
 
 class SettingsView(QWidget):
@@ -46,9 +48,18 @@ class SettingsView(QWidget):
         self.sync_cb = sync_cb
         self.notify_cb = notify_cb
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 14)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = SmoothScrollArea()
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        outer.addWidget(scroll)
+
+        container = QWidget()
+        root = QVBoxLayout(container)
+        root.setContentsMargins(20, 14, 20, 20)
         root.setSpacing(12)
+        scroll.setWidget(container)
 
         crumb = QLabel("🏠 Dashboard  ›  Settings")
         crumb.setObjectName("Breadcrumb")
@@ -145,7 +156,8 @@ class SettingsView(QWidget):
         self._util_combos: dict[str, tuple[QComboBox, QLineEdit]] = {}
         for u in self.scaffold_repo.list_utilities():
             box = QFrame()
-            box.setStyleSheet("background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;")
+            box.setObjectName("UtilBox")
+            box.setStyleSheet("QFrame#UtilBox { background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; }")
             bl = QVBoxLayout(box)
             bl.setContentsMargins(10, 8, 10, 8)
             bl.addWidget(QLabel(f"<b>{u['label_en']} ({u['label_mr']})</b>"))
@@ -168,10 +180,11 @@ class SettingsView(QWidget):
         # SMS Audit Log Table
         root.addWidget(QLabel("<b>Recent SMS Audit Log</b>"))
         self.sms_table = QTableWidget(0, 5)
+        self.sms_table.setMinimumHeight(260)
         self.sms_table.setHorizontalHeaderLabels(["Time", "Phone / Audience", "Event", "Adapter", "Message"])
         self.sms_table.verticalHeader().setVisible(False)
         self.sms_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
-        root.addWidget(self.sms_table, 1)
+        root.addWidget(self.sms_table)
         self.refresh()
 
     def refresh(self) -> None:
