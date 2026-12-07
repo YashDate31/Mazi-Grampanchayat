@@ -489,3 +489,45 @@ class ScaffoldRepositories:
         )
         row = self.db.query_one("SELECT * FROM citizen_accounts WHERE id = ?", (citizen_id,))
         return self._safe_citizen(row) if row else None
+
+    # --- Persistent App Config (survives desktop app restarts) ---
+    def get_config(self, key: str, default: str = "") -> str:
+        row = self.db.query_one("SELECT value FROM app_config WHERE key = ?", (key,))
+        return str(row["value"]) if row else default
+
+    def set_config(self, key: str, value: str) -> None:
+        self.db.execute(
+            """
+            INSERT INTO app_config (key, value, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            """,
+            (key, value, utc_now_iso()),
+        )
+
+    def load_sms_settings(self, settings: Any) -> None:
+        """Apply persisted SMS adapter & gateway credentials onto AppSettings at startup."""
+        for key, attr in (
+            ("sms_adapter", "sms_adapter"),
+            ("android_sms_gateway_url", "android_sms_gateway_url"),
+            ("android_sms_gateway_token", "android_sms_gateway_token"),
+            ("sms_test_phone", "sms_test_phone"),
+            ("fast2sms_api_key", "fast2sms_api_key"),
+            ("msg91_auth_key", "msg91_auth_key"),
+            ("msg91_template_id", "msg91_template_id"),
+        ):
+            val = self.get_config(key)
+            if val:
+                setattr(settings, attr, val)
+
+    def save_sms_settings(self, settings: Any) -> None:
+        """Persist SMS adapter & gateway credentials to SQLite app_config."""
+        for key, attr in (
+            ("sms_adapter", "sms_adapter"),
+            ("android_sms_gateway_url", "android_sms_gateway_url"),
+            ("android_sms_gateway_token", "android_sms_gateway_token"),
+            ("sms_test_phone", "sms_test_phone"),
+            ("fast2sms_api_key", "fast2sms_api_key"),
+            ("msg91_auth_key", "msg91_auth_key"),
+            ("msg91_template_id", "msg91_template_id"),
+        ):
+            self.set_config(key, str(getattr(settings, attr, "") or ""))

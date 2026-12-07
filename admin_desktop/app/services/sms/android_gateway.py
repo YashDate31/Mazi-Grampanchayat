@@ -16,27 +16,52 @@ class AndroidGatewayAdapter(SMSAdapter):
     def name(self) -> str:
         return "android_gateway"
 
+    @staticmethod
+    def _clean_phone(phone: str) -> str:
+        raw = phone.strip()
+        keep = "".join(ch for ch in raw if ch.isdigit() or ch == "+")
+        return keep
+
+    @staticmethod
+    def _clean_url(url: str) -> str:
+        u = url.strip()
+        if u and not u.startswith(("http://", "https://")):
+            u = f"http://{u}"
+        return u
+
     def send(self, phone: str, message: str) -> SMSResult:
+        url = self._clean_url(self.endpoint_url)
+        if not url:
+            return SMSResult(False, self.name, "failed", "Gateway URL is empty")
+        clean_phone = self._clean_phone(phone)
+        digits = "".join(ch for ch in clean_phone if ch.isdigit())
+        if len(digits) < 10:
+            return SMSResult(False, self.name, "failed", f"Invalid phone '{phone}' (need 10+ digits)")
+
         headers = {"Content-Type": "application/json"}
-        if self.token:
+        token = self.token.strip()
+        if token:
             # Traccar SMS Gateway (port 8082) expects the raw Local Service token in Authorization header
-            if ":8082" in self.endpoint_url or self.token.lower().startswith("bearer "):
-                headers["Authorization"] = self.token
+            if ":8082" in url or token.lower().startswith("bearer "):
+                headers["Authorization"] = token
             else:
-                headers["Authorization"] = f"Bearer {self.token}"
+                headers["Authorization"] = f"Bearer {token}"
         try:
             resp = httpx.post(
-                self.endpoint_url,
-                json={"to": phone, "message": message},
+                url,
+                json={"to": clean_phone, "message": message},
                 headers=headers,
-                timeout=6.0,
+                timeout=8.0,
             )
             ok = 200 <= resp.status_code < 300
+            detail = f"HTTP {resp.status_code}"
+            if not ok and resp.text.strip():
+                detail = f"HTTP {resp.status_code}: {resp.text.strip()[:120]}"
             return SMSResult(
                 success=ok,
                 adapter_name=self.name,
                 status="sent" if ok else "failed",
-                detail=f"HTTP {resp.status_code}",
+                detail=detail,
             )
         except Exception as exc:
             return SMSResult(success=False, adapter_name=self.name, status="failed", detail=str(exc))

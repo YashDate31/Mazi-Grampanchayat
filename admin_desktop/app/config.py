@@ -39,6 +39,7 @@ class AppSettings(BaseSettings):
     sms_adapter: str = "mock"  # mock | android_gateway | msg91 | fast2sms
     android_sms_gateway_url: str = "http://192.168.1.50:8082/"
     android_sms_gateway_token: str = ""
+    sms_test_phone: str = ""
     msg91_auth_key: str = ""
     msg91_template_id: str = ""
     fast2sms_api_key: str = ""

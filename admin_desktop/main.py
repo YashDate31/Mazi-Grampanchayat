@@ -53,6 +53,7 @@ def main() -> int:
     complaint_repo = ComplaintRepository(db)
     analytics_repo = AnalyticsRepository(db)
     scaffold_repo = ScaffoldRepositories(db)
+    scaffold_repo.load_sms_settings(settings)
 
     ai_service = GeminiAIService(settings, complaint_repo, analytics_repo, cloud)
     sms_service = SMSService(settings, scaffold_repo)

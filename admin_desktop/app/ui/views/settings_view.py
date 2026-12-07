@@ -120,7 +120,7 @@ class SettingsView(QWidget):
         self.gw_url.setPlaceholderText("http://192.168.1.50:8082/")
         self.gw_token = QLineEdit(self.settings.android_sms_gateway_token)
         self.gw_token.setPlaceholderText("Traccar Local Service Token")
-        self.test_phone = QLineEdit("+91")
+        self.test_phone = QLineEdit(self.settings.sms_test_phone or "+91")
         self.test_phone.setPlaceholderText("10-digit or +91 phone for Test SMS")
 
         sys_form.addRow("AI Provider:", QLabel(self.ai_service.provider_name))
@@ -133,12 +133,16 @@ class SettingsView(QWidget):
         sys_lay.addLayout(sys_form)
 
         btn_row = QHBoxLayout()
-        sync_btn = QPushButton("🔄 Force Sync Now")
+        save_sms = QPushButton("💾 Save SMS Config")
+        save_sms.setObjectName("PrimaryBtn")
+        save_sms.clicked.connect(self._save_sms_config)
+        sync_btn = QPushButton("🔄 Force Sync")
         sync_btn.setObjectName("SecondaryBtn")
         sync_btn.clicked.connect(self.sync_cb)
         test_sms = QPushButton("📲 Test SMS Adapter")
         test_sms.setObjectName("SecondaryBtn")
         test_sms.clicked.connect(self._test_sms)
+        btn_row.addWidget(save_sms)
         btn_row.addWidget(sync_btn)
         btn_row.addWidget(test_sms)
         sys_lay.addLayout(btn_row)
@@ -179,11 +183,11 @@ class SettingsView(QWidget):
 
         # SMS Audit Log Table
         root.addWidget(QLabel("<b>Recent SMS Audit Log</b>"))
-        self.sms_table = QTableWidget(0, 5)
+        self.sms_table = QTableWidget(0, 6)
         self.sms_table.setMinimumHeight(260)
-        self.sms_table.setHorizontalHeaderLabels(["Time", "Phone / Audience", "Event", "Adapter", "Message"])
+        self.sms_table.setHorizontalHeaderLabels(["Time", "Phone / Audience", "Event", "Adapter", "Status", "Message"])
         self.sms_table.verticalHeader().setVisible(False)
-        self.sms_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self.sms_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         root.addWidget(self.sms_table)
         self.refresh()
 
@@ -197,7 +201,8 @@ class SettingsView(QWidget):
             self.sms_table.setItem(i, 1, QTableWidgetItem(row["phone_number"]))
             self.sms_table.setItem(i, 2, QTableWidgetItem(row["event_type"]))
             self.sms_table.setItem(i, 3, QTableWidgetItem(row["adapter_used"]))
-            self.sms_table.setItem(i, 4, QTableWidgetItem(row["message_body"]))
+            self.sms_table.setItem(i, 4, QTableWidgetItem(row.get("delivery_status", "")))
+            self.sms_table.setItem(i, 5, QTableWidgetItem(row["message_body"]))
 
     def _save_village(self) -> None:
         self.scaffold_repo.update_village_profile(
@@ -211,12 +216,21 @@ class SettingsView(QWidget):
     def _apply_sms_settings(self) -> None:
         self.settings.android_sms_gateway_url = self.gw_url.text().strip()
         self.settings.android_sms_gateway_token = self.gw_token.text().strip()
+        self.settings.sms_test_phone = self.test_phone.text().strip()
         mode = self.sms_combo.currentData()
         self.sms_service.set_adapter(mode)
+        self.scaffold_repo.save_sms_settings(self.settings)
+
+    def _save_sms_config(self) -> None:
+        self._apply_sms_settings()
+        self.notify_cb(
+            f"SMS configuration saved ('{self.sms_service.active_adapter_name}'). It will stay active after restarts.",
+            "success",
+        )
 
     def _change_sms(self) -> None:
         self._apply_sms_settings()
-        self.notify_cb(f"SMS Adapter switched to '{self.sms_service.active_adapter_name}'.", "info")
+        self.notify_cb(f"SMS Adapter switched & saved ('{self.sms_service.active_adapter_name}').", "info")
 
     def _test_sms(self) -> None:
         self._apply_sms_settings()

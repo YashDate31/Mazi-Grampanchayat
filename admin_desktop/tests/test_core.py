@@ -286,4 +286,21 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
     app_login = client.post("/api/citizens/login", json={"identifier": "MH20267777", "password": "secret"}).json()
     assert app_login["status"] == "Approved"
 
+    # 11. Persistent SMS settings + AndroidGatewayAdapter normalization
+    from app.services.sms.android_gateway import AndroidGatewayAdapter
+    settings.sms_adapter = "android_gateway"
+    settings.android_sms_gateway_url = "172.18.192.51:8082"
+    settings.android_sms_gateway_token = "tok-123"
+    settings.sms_test_phone = "+91 98765 43210"
+    scaffold_repo.save_sms_settings(settings)
+
+    fresh_settings = AppSettings(local_db_path=db_file, gemini_api_key="", supabase_url="", supabase_anon_key="")
+    scaffold_repo.load_sms_settings(fresh_settings)
+    assert fresh_settings.sms_adapter == "android_gateway"
+    assert fresh_settings.android_sms_gateway_url == "172.18.192.51:8082"
+    assert fresh_settings.android_sms_gateway_token == "tok-123"
+    assert fresh_settings.sms_test_phone == "+91 98765 43210"
+    assert AndroidGatewayAdapter._clean_url("172.18.192.51:8082") == "http://172.18.192.51:8082"
+    assert AndroidGatewayAdapter._clean_phone("+91 98765 43210") == "+919876543210"
+
     db.close()

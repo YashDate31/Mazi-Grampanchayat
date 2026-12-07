@@ -75,8 +75,10 @@ class SMSService:
         return self._dispatch(phone, msg, "status_updated", "complaints", complaint_id)
 
     def broadcast_notice(self, message_mr: str, target_audience: str, notice_id: str | None = None) -> SMSResult:
-        # In demo mode, broadcast logs to representative village gateway / primary test number
         msg = message_mr[:160]
+        target = self.settings.sms_test_phone.strip()
+        if self._adapter.name != "mock" and len("".join(c for c in target if c.isdigit())) >= 10:
+            return self._dispatch(target, msg, "notice_broadcast", "notices", notice_id)
         return self._dispatch(f"Broadcast({target_audience})", msg, "notice_broadcast", "notices", notice_id)
 
     def notify_certificate_updated(
@@ -100,12 +102,13 @@ class SMSService:
         entity_id: str | None,
     ) -> SMSResult:
         res = self._adapter.send(phone, message)
+        logged_status = res.status if res.success or not res.detail else f"{res.status}: {res.detail[:60]}"
         self.repo.insert_sms_log(
             phone=phone,
             body=message,
             event_type=event_type,
             adapter=res.adapter_name,
-            status=res.status,
+            status=logged_status,
             entity_type=entity_type,
             entity_id=entity_id,
         )
