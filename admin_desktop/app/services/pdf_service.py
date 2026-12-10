@@ -412,3 +412,95 @@ class PDFReportService:
             except Exception:
                 pass
         return out, pdf_b64, sig_hash
+
+    def sign_directly_on_attachment(
+        self,
+        village: dict[str, Any],
+        doc_req: dict[str, Any],
+        signed_by: str,
+        signer_role: str,
+        ink_layers_b64: dict[int, str],
+        composited_page_b64: str = "",
+        add_seal_footer: bool = True,
+        official_remarks: str = "",
+        output_path: Path | None = None,
+    ) -> tuple[Path, str, str]:
+        """Apply official drawn ink directly onto citizen's uploaded PDF (via pypdf) or image."""
+        import base64
+        import hashlib
+        import io
+        from PIL import Image, ImageDraw
+        from pypdf import PdfReader, PdfWriter
+        from reportlab.pdfgen import canvas as rl_canvas
+        from reportlab.lib.utils import ImageReader
+
+        EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        req_no = str(doc_req["request_no"]).replace("/", "-")
+        signed_at = datetime.now().strftime("%d-%m-%Y %I:%M %p")
+        sig_hash = hashlib.sha256(
+            f"{req_no}|{doc_req['citizen_name']}|{signed_by}|{signer_role}|{signed_at}".encode("utf-8")
+        ).hexdigest()[:16].upper()
+
+        orig_url = str(doc_req.get("original_doc_data_url") or "")
+
+        # Case 1: Original attachment is PDF -> overlay drawn signature directly on each signed PDF page
+        if orig_url.startswith("data:application/pdf") and "," in orig_url:
+            out = output_path or (EXPORTS_DIR / f"Signed_Attachment_{req_no}.pdf")
+            raw_pdf = base64.b64decode(orig_url.split(",", 1)[1])
+            reader = PdfReader(io.BytesIO(raw_pdf))
+            writer = PdfWriter()
+            for idx, page in enumerate(reader.pages):
+                pw = float(page.mediabox.width)
+                ph = float(page.mediabox.height)
+                ink_b64 = ink_layers_b64.get(idx, "")
+                if ink_b64 and "," in ink_b64:
+                    overlay_buf = io.BytesIO()
+                    c = rl_canvas.Canvas(overlay_buf, pagesize=(pw, ph))
+                    ink_raw = base64.b64decode(ink_b64.split(",", 1)[1])
+                    c.drawImage(ImageReader(io.BytesIO(ink_raw)), 0, 0, width=pw, height=ph, mask="auto")
+                    if add_seal_footer and idx == len(reader.pages) - 1:
+                        c.setFillColorRGB(0.02, 0.37, 0.27)
+                        c.setFont("Helvetica-Bold", 7.5)
+                        v_en = village.get("village_name_en", "Awasari Khurd")
+                        c.drawString(16, 12, f"E-Signed by {signed_by} ({signer_role}) • GP {v_en} • {signed_at} • Hash:{sig_hash}")
+                    c.save()
+                    overlay_buf.seek(0)
+                    overlay_page = PdfReader(overlay_buf).pages[0]
+                    page.merge_page(overlay_page)
+                writer.add_page(page)
+            with out.open("wb") as fh:
+                writer.write(fh)
+            data_url = "data:application/pdf;base64," + base64.b64encode(out.read_bytes()).decode("ascii")
+            return out, data_url, sig_hash
+
+        # Case 2: Image attachment (or rendered document canvas) -> direct composited PNG signed attachment
+        if composited_page_b64 and "," in composited_page_b64:
+            out = output_path or (EXPORTS_DIR / f"Signed_Attachment_{req_no}.png")
+            img_raw = base64.b64decode(composited_page_b64.split(",", 1)[1])
+            im = Image.open(io.BytesIO(img_raw)).convert("RGBA")
+            if add_seal_footer:
+                banner_h = max(36, int(im.height * 0.045))
+                stamped = Image.new("RGBA", (im.width, im.height + banner_h), (248, 250, 252, 255))
+                stamped.paste(im, (0, 0))
+                draw = ImageDraw.Draw(stamped)
+                draw.rectangle([(0, im.height), (im.width, im.height + banner_h)], fill=(6, 95, 70, 255))
+                v_en = village.get("village_name_en", "Awasari Khurd")
+                stamp_txt = f"Digitally Signed: {signed_by} ({signer_role}) | GP {v_en} | {signed_at} | ID: {sig_hash}"
+                draw.text((14, im.height + max(8, banner_h // 4)), stamp_txt, fill=(255, 255, 255, 255))
+                im = stamped
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, format="PNG")
+            out.write_bytes(buf.getvalue())
+            data_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+            return out, data_url, sig_hash
+
+        # Fallback to formal signed PDF summary if no canvas image passed
+        return self.generate_signed_document_pdf(
+            village=village,
+            doc_req=doc_req,
+            signed_by=signed_by,
+            signer_role=signer_role,
+            official_remarks=official_remarks,
+            signature_b64=ink_layers_b64.get(0, ""),
+            output_path=output_path,
+        )

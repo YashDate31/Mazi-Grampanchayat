@@ -382,4 +382,58 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
     )
     assert done_sig["status"] == "Signed"
 
+    # Direct-on-attachment signing for BOTH Image and PDF uploads
+    import base64 as _b64
+    from app.ui.views.doc_signing_view import DirectDocumentSignCanvas, SignDocumentDialog
+
+    # A) Image upload -> canvas opens it directly and outputs signed PNG attachment
+    from PySide6.QtGui import QImage as _QImg
+    from PySide6.QtCore import QBuffer as _QBuf, QIODevice as _QIODev
+    sample_img = _QImg(200, 120, _QImg.Format.Format_ARGB32)
+    sample_img.fill(0xFFFFFFFF)
+    _qb = _QBuf()
+    _qb.open(_QIODev.OpenModeFlag.WriteOnly)
+    sample_img.save(_qb, "PNG")
+    img_data_url = "data:image/png;base64," + _b64.b64encode(bytes(_qb.data())).decode("ascii")
+
+    img_req = scaffold_repo.create_sign_request({
+        "citizen_name": "Kiran Pawar",
+        "citizen_phone": "+91 9811100011",
+        "ward": 2,
+        "document_title": "Signed Image Attachment",
+        "signatory_role": "Talathi",
+        "original_doc_name": "form.png",
+        "original_doc_data_url": img_data_url,
+    })
+    dlg = SignDocumentDialog(img_req)
+    assert isinstance(dlg.canvas, DirectDocumentSignCanvas)
+    dlg.canvas._undo_history[0].append(dlg.canvas._ink_layers[0].copy())
+    direct_img_path, direct_img_url, _ = pdf.sign_directly_on_attachment(
+        village=vp,
+        doc_req=img_req,
+        signed_by="Talathi Officer",
+        signer_role="Talathi",
+        ink_layers_b64=dlg.canvas.export_ink_layers_b64(),
+        composited_page_b64=dlg.canvas.export_composited_current_page_b64(),
+        output_path=tmp_path / "direct_signed.png",
+    )
+    assert direct_img_path.exists() and direct_img_url.startswith("data:image/png;base64,")
+    dlg.close()
+
+    # B) PDF upload -> canvas renders pages via QPdfDocument & overlays ink directly onto PDF
+    pdf_req = {**sig_row, "original_doc_data_url": cert_b64, "original_doc_name": "uploaded.pdf"}
+    pdf_dlg = SignDocumentDialog(pdf_req)
+    assert pdf_dlg.canvas.page_count >= 1
+    pdf_dlg.canvas._undo_history[0].append(pdf_dlg.canvas._ink_layers[0].copy())
+    direct_pdf_path, direct_pdf_url, _ = pdf.sign_directly_on_attachment(
+        village=vp,
+        doc_req=pdf_req,
+        signed_by="Suresh Patil",
+        signer_role="Sarpanch",
+        ink_layers_b64=pdf_dlg.canvas.export_ink_layers_b64(),
+        output_path=tmp_path / "direct_signed.pdf",
+    )
+    assert direct_pdf_path.exists() and direct_pdf_url.startswith("data:application/pdf;base64,")
+    pdf_dlg.close()
+
     db.close()

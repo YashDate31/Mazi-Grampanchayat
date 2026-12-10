@@ -166,19 +166,36 @@ export const DocSigningPage: React.FC<DocSigningPageProps> = ({ requests, onCrea
               </div>
             )}
             {r.status === 'Signed' && r.signed_doc_data_url && (
-              <div className="space-y-1.5 pt-1">
+              <div className="space-y-2 pt-1">
                 {r.signature_hash && (
                   <div className="text-[11px] font-metric text-success font-bold">
                     ✓ Digitally Signed by {r.signed_by_name} • Hash: {r.signature_hash}
                   </div>
                 )}
+                {r.signed_doc_data_url.startsWith('data:image/') && (
+                  <img
+                    src={r.signed_doc_data_url}
+                    alt={`Signed ${r.document_title}`}
+                    className="w-full max-h-64 object-contain rounded-lg border border-primary bg-white"
+                  />
+                )}
                 <a
                   href={r.signed_doc_data_url}
-                  download={`${r.request_no}_Signed.pdf`}
+                  download={
+                    r.signed_doc_data_url.startsWith('data:image/')
+                      ? `${r.request_no}_Signed_Attachment.png`
+                      : `${r.request_no}_Signed.pdf`
+                  }
                   className="inline-flex items-center justify-center gap-1.5 w-full py-2 rounded-lg bg-primary text-on-primary text-[12.5px] font-bold"
                 >
                   <span className="material-symbols-outlined text-[17px]">download</span>
-                  {lang === 'mr' ? 'डिजिटल स्वाक्षरी केलेले PDF डाउनलोड करा' : 'Download Digitally Signed PDF'}
+                  {r.signed_doc_data_url.startsWith('data:image/')
+                    ? lang === 'mr'
+                      ? 'स्वाक्षरी केलेले दस्तऐवज (PNG) डाउनलोड करा'
+                      : 'Download Signed Attachment (Image)'
+                    : lang === 'mr'
+                      ? 'डिजिटल स्वाक्षरी केलेले PDF डाउनलोड करा'
+                      : 'Download Signed Attachment (PDF)'}
                 </a>
               </div>
             )}
