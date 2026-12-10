@@ -21,6 +21,7 @@ class TopBarWidget(QWidget):
         super().__init__()
         self.translator = translator
         self.setObjectName("TopBar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedHeight(64)
 
         layout = QHBoxLayout(self)

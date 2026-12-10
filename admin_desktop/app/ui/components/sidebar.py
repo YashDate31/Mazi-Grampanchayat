@@ -28,13 +28,14 @@ NAV_ITEMS = [
 ]
 
 
-class SidebarWidget(QWidget):
+class SidebarWidget(QFrame):
     nav_selected = Signal(str)
 
     def __init__(self, translator: Translator) -> None:
         super().__init__()
         self.translator = translator
         self.setObjectName("Sidebar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedWidth(250)
         self._buttons: dict[str, QPushButton] = {}
         self._active_key = "dashboard"

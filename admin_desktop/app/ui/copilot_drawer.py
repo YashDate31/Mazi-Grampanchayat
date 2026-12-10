@@ -23,6 +23,7 @@ class CopilotDrawer(QWidget):
         self.ai_service = ai_service
         self.translator = translator
         self.setObjectName("CopilotDrawer")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setFixedWidth(360)
         self.setVisible(False)
 

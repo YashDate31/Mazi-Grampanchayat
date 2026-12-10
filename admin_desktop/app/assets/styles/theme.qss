@@ -12,42 +12,42 @@ QMainWindow, QWidget#MainCanvas {
 }
 
 /* Rich Dark Emerald Sidebar */
-QWidget#Sidebar {
+QWidget#Sidebar, QFrame#Sidebar {
     background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #082920, stop:1 #0D3B2E);
     border-right: 1px solid #064E3B;
 }
 
-QLabel#BrandTitle {
+QWidget#Sidebar QLabel#BrandTitle {
     font-size: 16px;
     font-weight: 700;
     color: #FFFFFF;
 }
 
-QLabel#BrandSub {
+QWidget#Sidebar QLabel#BrandSub {
     font-size: 11px;
     color: #A7F3D0;
     font-weight: 600;
 }
 
-QPushButton#NavItem {
+QWidget#Sidebar QPushButton#NavItem {
     text-align: left;
     padding: 10px 14px;
     border-radius: 9px;
     border: none;
     border-left: 3px solid transparent;
     background-color: transparent;
-    color: #CBE5DA;
+    color: #E2F1EA;
     font-size: 13px;
     font-weight: 500;
 }
 
-QPushButton#NavItem:hover {
-    background-color: rgba(255, 255, 255, 0.09);
+QWidget#Sidebar QPushButton#NavItem:hover {
+    background-color: rgba(255, 255, 255, 0.12);
     color: #FFFFFF;
 }
 
-QPushButton#NavItem[active="true"] {
-    background-color: rgba(16, 185, 129, 0.22);
+QWidget#Sidebar QPushButton#NavItem[active="true"] {
+    background-color: rgba(16, 185, 129, 0.28);
     border-left: 3px solid #FBBF24;
     color: #FFFFFF;
     font-weight: 700;
