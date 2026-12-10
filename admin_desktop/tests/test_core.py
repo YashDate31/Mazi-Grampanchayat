@@ -341,6 +341,21 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
         output_path=tmp_path / "official_cert.pdf",
     )
     assert cert_pdf_path.exists() and cert_b64.startswith("data:application/pdf;base64,") and len(cert_hash) == 16
+    from PySide6.QtPdf import QPdfDocument
+    _cert_qdoc = QPdfDocument()
+    assert _cert_qdoc.load(str(cert_pdf_path)) == QPdfDocument.Error.None_
+    assert _cert_qdoc.pageCount() == 1
+    for _tp_idx, _tp_name in enumerate(["हयातीचा दाखला (Living Certificate)", "जन्म दाखला (Birth Form 5)"]):
+        _tp_path, _, _ = pdf.generate_official_certificate_pdf(
+            village=vp,
+            cert_app={**cert, "certificate_type": _tp_name},
+            signed_by="Suresh Patil",
+            signer_role="Sarpanch",
+            output_path=tmp_path / f"tpl_{_tp_idx}.pdf",
+        )
+        _tdoc = QPdfDocument()
+        assert _tdoc.load(str(_tp_path)) == QPdfDocument.Error.None_
+        assert _tdoc.pageCount() == 1
     issued = scaffold_repo.verify_and_issue_certificate(
         cert["id"],
         status="Approved",
