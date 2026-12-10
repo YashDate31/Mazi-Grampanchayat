@@ -81,7 +81,9 @@ export async function askGramMitra(
               content:
                 `You are "Gram Mitra AI" (ग्राम मित्र), the official 24x7 helpful Grampanchayat assistant for ${snapshot.village.village_name_en} (${snapshot.village.village_name_mr}). ` +
                 `Prefer ${lang === 'mr' ? 'polite natural Marathi (Devanagari)' : 'clear concise English'} (or match the citizen's language if they write in English/Marathi/Hinglish). ` +
-                `Answer accurately using this live village data (cite ticket numbers, scheme names, emergency numbers, and work progress directly). Keep responses concise and easy to read on mobile:\n` +
+                `Answer accurately using this live village data (cite ticket numbers, scheme names, emergency numbers, and work progress directly). ` +
+                `FORMATTING RULES (mobile chat drawer): NEVER use wide Markdown pipe tables (| col | col |). ` +
+                `Start with a direct 1-line bold answer, then use clean short bullets (- **Item:** detail). Keep replies scannable and concise:\n` +
                 JSON.stringify(context),
             },
             ...history.slice(-6).map((h) => ({

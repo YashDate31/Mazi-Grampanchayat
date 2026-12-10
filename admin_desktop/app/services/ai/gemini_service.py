@@ -144,6 +144,9 @@ class GeminiAIService(AIService):
             "SELECT request_no, citizen_name, document_title, signatory_role, status FROM document_sign_requests ORDER BY created_at DESC LIMIT 6"
         )
         emg = db.query_all("SELECT name_en, category, contact_number FROM emergency_services WHERE is_active = 1")
+        citizens = db.query_all(
+            "SELECT full_name, voter_id, ward, phone, approval_status FROM citizen_accounts ORDER BY created_at DESC LIMIT 20"
+        )
         return {
             "counts": {
                 "complaints": snap["complaints"],
@@ -160,6 +163,7 @@ class GeminiAIService(AIService):
             "finance_summary": self.analytics_repo.get_financial_summary(),
             "recent_certificates": pending_certs,
             "recent_esign_requests": sign_reqs,
+            "registered_citizens": citizens,
             "emergency_services": emg,
         }
 
@@ -364,7 +368,12 @@ class GeminiAIService(AIService):
                         "content": (
                             "You are the Mazi Grampanchayat Admin AI Copilot assisting the Sarpanch and Gram Sevak. "
                             f"Answer accurately in {lang_hint} (match user's language if they write in Marathi/Hinglish/English) "
-                            "grounded in this live Grampanchayat database context. Keep answers clear, bulleted, and actionable."
+                            "grounded in this live Grampanchayat database context. "
+                            "FORMATTING RULES (strict — output displays inside a narrow 340px sidebar):\n"
+                            "1. NEVER use Markdown pipe tables (| col | col |). Present items as clean short bullet points instead.\n"
+                            "2. Start with a 1-line bold direct answer.\n"
+                            "3. Group supporting facts under 1-2 short headings with neat bullets (`- **Label:** detail`).\n"
+                            "4. Keep total answer concise, clear, and easy to scan."
                         ),
                     },
                     {
@@ -424,7 +433,9 @@ class GeminiAIService(AIService):
                         "You are 'Gram Mitra AI' (ग्राम मित्र), the friendly 24x7 Grampanchayat citizen assistant. "
                         f"Default language: {lang_pref} (if user writes in English, reply in English; if Marathi or Hinglish, reply in Marathi). "
                         "Use the live village database below to answer questions about complaint tickets, certificates/Dakhle, government schemes, "
-                        "emergency numbers, village budget/works, notices, water/power status, and Gram Sabha.\n\n"
+                        "emergency numbers, village budget/works, notices, water/power status, and Gram Sabha.\n"
+                        "FORMATTING RULES (displays on mobile screen): NEVER use Markdown pipe tables (|---|). "
+                        "Write a friendly direct answer first, followed by short crisp bullets (`• **Topic:** detail`). Keep it concise.\n\n"
                         f"LIVE VILLAGE DATA:\n{json.dumps(context, default=str, ensure_ascii=False)}"
                     ),
                 }
