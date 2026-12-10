@@ -301,6 +301,34 @@ CREATE TABLE IF NOT EXISTS document_sign_requests (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS panchayat_records_vault (
+    id TEXT PRIMARY KEY,
+    register_no TEXT NOT NULL UNIQUE,
+    record_category TEXT NOT NULL DEFAULT 'Inward Letter (आवक)',
+    title TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    ward INTEGER NOT NULL DEFAULT 0,
+    party_name TEXT DEFAULT '',
+    record_date TEXT NOT NULL,
+    file_name TEXT DEFAULT '',
+    file_data_url TEXT DEFAULT '',
+    sha256_hash TEXT DEFAULT '',
+    is_archived INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT DEFAULT 'Gram Sevak',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    action_type TEXT NOT NULL,
+    module_name TEXT NOT NULL,
+    ref_id TEXT DEFAULT '',
+    actor_name TEXT NOT NULL DEFAULT 'System',
+    summary TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sync_queue (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     entity_type TEXT NOT NULL,
@@ -406,6 +434,17 @@ class SQLiteManager:
     def failed_sync_count(self) -> int:
         row = self.query_one("SELECT COUNT(*) AS cnt FROM sync_queue WHERE status = 'failed'")
         return int(row["cnt"]) if row else 0
+
+    def backup_to_file(self, dest_path: Path) -> Path:
+        """Create a crash-safe hot backup of the SQLite database."""
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock:
+            dst = sqlite3.connect(str(dest_path))
+            try:
+                self._conn.backup(dst)
+            finally:
+                dst.close()
+        return dest_path
 
     def close(self) -> None:
         with self._lock:

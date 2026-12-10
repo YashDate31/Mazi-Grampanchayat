@@ -451,4 +451,62 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
     assert direct_pdf_path.exists() and direct_pdf_url.startswith("data:application/pdf;base64,")
     pdf_dlg.close()
 
+    # 14. Comprehensive Record Room Vault, Office Register, Audit Trail & Full ZIP Backup
+    import zipfile
+    from app.db.repositories.records_repo import RecordsRepository
+    from app.ui.views.reports_view import ReportsView
+
+    records = RecordsRepository(db)
+    vrec = records.add_vault_record({
+        "record_category": "Inward Letter (आवक)",
+        "title": "Zilla Parishad Jal Jeevan Order",
+        "party_name": "CEO Zilla Parishad Pune",
+        "ward": 0,
+        "description": "Official inspection circular",
+        "file_name": "zp_order.png",
+        "file_data_url": img_data_url,
+        "created_by": "Suresh Patil",
+    })
+    assert vrec["register_no"].startswith("REG-") and len(vrec["sha256_hash"]) == 16
+    toggled = records.toggle_vault_archive(vrec["id"], actor="Suresh Patil")
+    assert toggled["is_archived"] == 1
+    assert records.toggle_vault_archive(vrec["id"], actor="Suresh Patil")["is_archived"] == 0
+
+    vault_docs = records.gather_all_documents()
+    assert any(d["category"] == "Issued Certificates" for d in vault_docs)
+    assert any(d["category"] == "Office Register Uploads" for d in vault_docs)
+
+    audit_items = records.list_audit_trail()
+    assert any(ev["action"] == "VAULT_RECORD_ADDED" for ev in audit_items)
+    assert any(ev["module"] == "Certificates" for ev in audit_items)
+
+    inv = records.get_complete_inventory_counts()
+    assert inv["total_records"] >= 10 and inv["total_documents"] >= 2
+
+    reg_pdf = pdf.export_master_register_pdf(
+        village=vp,
+        section_title="Audit Trail Test Register",
+        headers=["Time", "Module", "Action", "Summary"],
+        rows=[[a["timestamp"][:10], a["module"], a["action"], a["summary"]] for a in audit_items[:15]],
+        output_path=tmp_path / "audit_register.pdf",
+    )
+    assert reg_pdf.exists() and reg_pdf.stat().st_size > 2000
+
+    zip_path, manifest = records.create_complete_backup_zip(output_path=tmp_path / "full_backup.zip")
+    assert zip_path.exists() and manifest["archived_file_count"] >= 20
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        names = set(zf.namelist())
+        assert "database/mazi_gp_backup.db" in names
+        assert "MANIFEST_SHA256.json" in names
+        assert "registers_csv/17_office_register_vault.csv" in names
+        assert any(n.startswith("documents/01_Issued_Certificates/") for n in names)
+
+    rep_view = ReportsView(analytics_repo, comp_repo, work_repo, scaffold_repo, ai, pdf, lambda *_: None)
+    assert rep_view.sub_tabs.count() == 6
+    for ti in range(rep_view.sub_tabs.count()):
+        rep_view.sub_tabs.setCurrentIndex(ti)
+    rep_view.ops_dataset.setCurrentIndex(3)  # Financial Ledger
+    rep_view.aud_dataset.setCurrentIndex(1)  # Citizens
+    rep_view.close()
+
     db.close()

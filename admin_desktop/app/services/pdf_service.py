@@ -749,3 +749,72 @@ class PDFReportService:
             signature_b64=ink_layers_b64.get(0, ""),
             output_path=output_path,
         )
+
+    def export_master_register_pdf(
+        self,
+        village: dict[str, Any],
+        section_title: str,
+        headers: list[str],
+        rows: list[list[str]],
+        subtitle: str = "",
+        output_path: Path | str | None = None,
+    ) -> Path:
+        """Export any categorized Grampanchayat register as an official bilingual paginated PDF."""
+        EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        safe_name = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in section_title)[:40].strip("_") or "Register"
+        out = Path(output_path) if output_path else (EXPORTS_DIR / f"Register_{safe_name}_{stamp}.pdf")
+
+        crest_uri = _crest_data_url(58)
+        v_en = _esc(village.get("village_name_en", "Awasari Khurd"))
+        v_mr = _esc(village.get("village_name_mr", "अवसरी खुर्द"))
+        tal_en = _esc(village.get("taluka_en", "Ambegaon"))
+        dist_en = _esc(village.get("district_en", "Pune"))
+        generated_at = datetime.now().strftime("%d-%m-%Y %I:%M %p")
+
+        th_cells = "".join(
+            f'<th style="background-color:#065F46; color:#FFFFFF; padding:5px 6px; text-align:left; font-size:8.2pt;">{_esc(h)}</th>'
+            for h in headers
+        )
+        tr_rows: list[str] = []
+        for idx, r in enumerate(rows[:450]):
+            bg = "#FFFFFF" if idx % 2 == 0 else "#F8FAFC"
+            tds = "".join(
+                f'<td style="padding:4px 6px; font-size:8pt; color:#0F172A; vertical-align:top;">{_esc(val)[:260]}</td>'
+                for val in r
+            )
+            tr_rows.append(f'<tr style="background-color:{bg};">{tds}</tr>')
+
+        if not tr_rows:
+            tr_rows.append(
+                f'<tr><td colspan="{max(1, len(headers))}" align="center" style="padding:12px; color:#64748B;">No records found in this register.</td></tr>'
+            )
+
+        body = f"""
+        <html><body style="font-family: 'Nirmala UI', 'Segoe UI', sans-serif; color:#0F172A; margin:0; padding:0;">
+          <table width="100%" cellspacing="0" cellpadding="4" style="border-bottom:2px solid #065F46; margin-bottom:8px;">
+            <tr>
+              <td width="64" align="center" valign="middle"><img src="{crest_uri}" width="54" height="54"/></td>
+              <td valign="middle">
+                <div style="font-size:14pt; font-weight:700; color:#065F46;">ग्रामपंचायत कार्यालय, {v_mr} ({v_en}) — अधिकृत नोंदवही</div>
+                <div style="font-size:9pt; color:#475569;">Taluka {tal_en}, District {dist_en} &nbsp;|&nbsp; Generated: {_esc(generated_at)} &nbsp;|&nbsp; Total Entries: <b>{len(rows)}</b></div>
+              </td>
+            </tr>
+          </table>
+
+          <table width="100%" cellspacing="0" cellpadding="6" style="background-color:#ECFDF5; border:1px solid #065F46; margin-bottom:10px;">
+            <tr>
+              <td>
+                <div style="font-size:11.5pt; font-weight:700; color:#065F46;">{_esc(section_title)}</div>
+                {f'<div style="font-size:8.5pt; color:#334155;">{_esc(subtitle)}</div>' if subtitle else ''}
+              </td>
+            </tr>
+          </table>
+
+          <table width="100%" cellspacing="0" cellpadding="4" border="1" style="border-collapse:collapse; border-color:#CBD5E1;">
+            <thead><tr>{th_cells}</tr></thead>
+            <tbody>{"".join(tr_rows)}</tbody>
+          </table>
+        </body></html>
+        """
+        return _render_html_to_pdf(body, out, add_ornamental_border=True, fit_one_page=False)
