@@ -124,20 +124,22 @@ export const HomePage: React.FC<HomePageProps> = ({
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-bold text-on-surface">{t('utilityStripTitle')}</span>
             <div className="flex items-center gap-1.5">
-              <a
-                href="tel:108"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-tile-rose text-error text-[10.5px] font-bold"
+              <button
+                type="button"
+                onClick={() => onNavigate('emergency')}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-tile-rose text-error text-[10.5px] font-bold"
               >
                 <span className="material-symbols-outlined text-[13px]">emergency</span>
-                {t('sosAmbulance')}
-              </a>
-              <a
-                href={`tel:${snapshot.village.helpline_phone || '18002330000'}`}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-container text-primary text-[10.5px] font-bold"
+                {lang === 'mr' ? 'आपत्कालीन सेवा' : 'Emergency'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('signing')}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary-container text-primary text-[10.5px] font-bold"
               >
-                <span className="material-symbols-outlined text-[13px]">call</span>
-                {t('sosOffice')}
-              </a>
+                <span className="material-symbols-outlined text-[13px]">draw</span>
+                {lang === 'mr' ? 'ई-स्वाक्षरी' : 'E-Sign'}
+              </button>
             </div>
           </div>
           <div className="grid grid-cols-3 gap-2">

@@ -35,6 +35,7 @@ from app.services.ai.base import AIService
 from app.services.sms.sms_service import SMSService
 from app.ui.components.kpi_card import KpiCard
 from app.ui.components.photo_lightbox import PhotoLightbox, pixmap_from_src
+from app.ui.components.smooth_scroll import make_page_scroll
 from app.ui.components.status_badge import badge_cell
 
 
@@ -392,9 +393,7 @@ class ComplaintsView(QWidget):
         self.on_data_changed = on_data_changed
         self._page = 0
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 14)
-        root.setSpacing(12)
+        root = make_page_scroll(self)
 
         crumb = QLabel("🏠 Dashboard  ›  Complaints")
         crumb.setObjectName("Breadcrumb")
@@ -457,6 +456,7 @@ class ComplaintsView(QWidget):
         root.addWidget(filter_card)
 
         self.table = QTableWidget(0, 10)
+        self.table.setMinimumHeight(420)
         self.table.setShowGrid(False)
         self.table.setHorizontalHeaderLabels([
             "Complaint ID", "Title / Description", "Category", "Ward",

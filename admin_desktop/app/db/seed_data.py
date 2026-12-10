@@ -143,10 +143,126 @@ def _seed_citizen_accounts(db: SQLiteManager) -> None:
     )
 
 
+def _seed_emergency_services(db: SQLiteManager) -> None:
+    existing = db.query_one("SELECT COUNT(*) AS cnt FROM emergency_services")
+    if existing and int(existing["cnt"]) > 0:
+        return
+    now = _iso()
+    rows = [
+        (
+            str(uuid.uuid4()),
+            "Primary Health Centre (Govt Hospital)",
+            "प्राथमिक आरोग्य केंद्र (शासकीय रुग्णालय)",
+            "Govt Hospital",
+            "108",
+            "+91 2133 224108",
+            "Near High School, Awasari Khurd",
+            1,
+            "24x7",
+            "Free OPD, maternity & emergency ambulance support",
+            1,
+            now,
+            now,
+        ),
+        (
+            str(uuid.uuid4()),
+            "Manchar Rural Hospital & Trauma Care",
+            "मंचर ग्रामीण रुग्णालय",
+            "Hospital",
+            "+91 2133 223100",
+            "+91 9823011220",
+            "Pune-Nashik Highway, Manchar (7 km)",
+            0,
+            "24x7",
+            "Duty Medical Officer: Dr. Kulkarni",
+            1,
+            now,
+            now,
+        ),
+        (
+            str(uuid.uuid4()),
+            "Dr. Deshmukh On-Call Village Clinic",
+            "डॉ. देशमुख आपत्कालीन वैद्यकीय सेवा",
+            "Doctor",
+            "+91 9822554411",
+            "+91 2133 224222",
+            "Main Bazaar Road, Ward 2",
+            2,
+            "7:00 AM - 10:30 PM (On-call night)",
+            "Primary care, snake-bite first aid & senior citizen visits",
+            1,
+            now,
+            now,
+        ),
+        (
+            str(uuid.uuid4()),
+            "Manchar Police Station & Gram Police",
+            "मंचर पोलीस स्टेशन व पोलीस पाटील",
+            "Police",
+            "112",
+            "+91 2133 223333",
+            "Manchar Beat Chowki / Gram Police Patil",
+            0,
+            "24x7",
+            "Emergency dispatch & night patrolling",
+            1,
+            now,
+            now,
+        ),
+        (
+            str(uuid.uuid4()),
+            "Ambegaon Fire Brigade & Rescue",
+            "आंबेगाव अग्निशमन दल",
+            "Fire Brigade",
+            "101",
+            "+91 2133 223101",
+            "MIDC / Panchayat Samiti Fire Station",
+            0,
+            "24x7",
+            "Fire engine, water tanker & disaster rescue",
+            1,
+            now,
+            now,
+        ),
+    ]
+    db.executemany(
+        """
+        INSERT INTO emergency_services (
+            id, name_en, name_mr, category, contact_number, secondary_number,
+            address, ward, availability, notes, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        rows,
+    )
+
+
+def _seed_sign_requests(db: SQLiteManager) -> None:
+    existing = db.query_one("SELECT COUNT(*) AS cnt FROM document_sign_requests")
+    if existing and int(existing["cnt"]) > 0:
+        return
+    now = _iso(days_offset=-1)
+    db.execute(
+        """
+        INSERT INTO document_sign_requests (
+            id, request_no, citizen_name, citizen_phone, ward, document_title,
+            signatory_role, citizen_notes, original_doc_name, original_doc_data_url,
+            status, signed_doc_data_url, signed_by_name, official_remarks,
+            signature_hash, created_at, updated_at
+        ) VALUES (?, 'SIGN2026-001', 'संतोष काळे', '+91 9823445566', 4,
+                  'शेतजमीन रस्ता ना-हरकत अर्ज (Farm Road NOC)', 'Sarpanch & Gram Sevak',
+                  'कृपया सरपंच व ग्रामसेवक यांची डिजिटल स्वाक्षरी मिळावी.', 'farm_road_application.txt', '',
+                  'Pending', '', '', '', '', ?, ?)
+        """,
+        (str(uuid.uuid4()), now, now),
+    )
+
+
 def seed_if_empty(db: SQLiteManager) -> None:
     """Populate realistic Maharashtra village data on first run."""
     _seed_utilities(db)
     _seed_citizen_accounts(db)
+    _seed_emergency_services(db)
+    _seed_sign_requests(db)
     existing = db.query_one("SELECT COUNT(*) AS cnt FROM complaints")
     if existing and int(existing["cnt"]) > 0:
         return

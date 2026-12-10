@@ -4,11 +4,14 @@ import type {
   CitizenProfile,
   Complaint,
   ComplaintCategory,
+  DocumentSignRequest,
+  EmergencyService,
   FinancialTransaction,
   GramSabhaMeeting,
   LangCode,
   Notice,
   Scheme,
+  UploadedCertificateDoc,
   UtilityStatus,
   VillageProfile,
   WasteSchedule,
@@ -18,10 +21,12 @@ import {
   SEED_CERTIFICATES,
   SEED_CITIZEN,
   SEED_COMPLAINTS,
+  SEED_EMERGENCY_SERVICES,
   SEED_FINANCE,
   SEED_NOTICES,
   SEED_SABHA,
   SEED_SCHEMES,
+  SEED_SIGN_REQUESTS,
   SEED_UTILITIES,
   SEED_VILLAGE,
   SEED_WASTE,
@@ -35,6 +40,8 @@ const BRIDGE_BASE = import.meta.env.VITE_LOCAL_BRIDGE_URL?.trim() || 'http://127
 let memoryComplaints: Complaint[] = [...SEED_COMPLAINTS];
 let memoryWorks: WorkItem[] = [...SEED_WORKS];
 let memoryCertificates: CertificateApplication[] = [...SEED_CERTIFICATES];
+let memoryEmergency: EmergencyService[] = [...SEED_EMERGENCY_SERVICES];
+let memorySignRequests: DocumentSignRequest[] = [...SEED_SIGN_REQUESTS];
 let memoryProfile: CitizenProfile = { ...SEED_CITIZEN };
 let memoryCitizenAccounts: Array<CitizenAccount & { password: string }> = [
   {
@@ -60,6 +67,8 @@ export interface VillageSnapshot {
   waste: WasteSchedule[];
   sabha: GramSabhaMeeting[];
   utilities: UtilityStatus[];
+  emergency_services: EmergencyService[];
+  sign_requests: DocumentSignRequest[];
   connectionMode: 'supabase' | 'local_bridge' | 'offline_memory';
 }
 
@@ -122,6 +131,8 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
         waste: (wsRes.data as WasteSchedule[])?.length ? (wsRes.data as WasteSchedule[]) : SEED_WASTE,
         sabha: (sbRes.data as GramSabhaMeeting[])?.length ? (sbRes.data as GramSabhaMeeting[]) : SEED_SABHA,
         utilities: SEED_UTILITIES,
+        emergency_services: memoryEmergency,
+        sign_requests: memorySignRequests,
         connectionMode: 'supabase',
       };
     } catch {
@@ -135,9 +146,13 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
     memoryComplaints = data.complaints;
     memoryWorks = data.works;
     memoryCertificates = data.certificates;
+    if (data.emergency_services) memoryEmergency = data.emergency_services;
+    if (data.sign_requests) memorySignRequests = data.sign_requests;
     return {
       ...data,
       utilities: data.utilities?.length ? data.utilities : SEED_UTILITIES,
+      emergency_services: data.emergency_services || SEED_EMERGENCY_SERVICES,
+      sign_requests: data.sign_requests || SEED_SIGN_REQUESTS,
       connectionMode: 'local_bridge',
     };
   } catch {
@@ -153,6 +168,8 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
       waste: SEED_WASTE,
       sabha: SEED_SABHA,
       utilities: SEED_UTILITIES,
+      emergency_services: memoryEmergency,
+      sign_requests: memorySignRequests,
       connectionMode: 'offline_memory',
     };
   }
@@ -286,6 +303,7 @@ export async function createCertificateRequest(input: {
   ward: number;
   certificate_type: string;
   docs: string[];
+  uploaded_docs?: UploadedCertificateDoc[];
 }): Promise<CertificateApplication> {
   try {
     const created = await fetchBridgeJson<CertificateApplication>('/api/certificates', {
@@ -304,11 +322,56 @@ export async function createCertificateRequest(input: {
       ward: input.ward,
       certificate_type: input.certificate_type,
       submitted_doc_checklist: input.docs,
+      uploaded_docs: input.uploaded_docs || [],
       status: 'Pending',
       remarks: 'ऑनलाइन अर्ज प्राप्त — तपासणी प्रलंबित',
       applied_at: new Date().toISOString(),
     };
     memoryCertificates = [item, ...memoryCertificates];
+    return item;
+  }
+}
+
+export async function createSignRequest(input: {
+  citizen_name: string;
+  citizen_phone: string;
+  ward: number;
+  document_title: string;
+  signatory_role: string;
+  citizen_notes: string;
+  original_doc_name: string;
+  original_doc_data_url: string;
+}): Promise<DocumentSignRequest> {
+  try {
+    const created = await fetchBridgeJson<DocumentSignRequest>('/api/sign-requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    memorySignRequests = [created, ...memorySignRequests];
+    return created;
+  } catch {
+    const now = new Date().toISOString();
+    const item: DocumentSignRequest = {
+      id: `sig-${Date.now()}`,
+      request_no: `SIGN${new Date().getFullYear()}-${String(memorySignRequests.length + 1).padStart(3, '0')}`,
+      citizen_name: input.citizen_name,
+      citizen_phone: input.citizen_phone,
+      ward: input.ward,
+      document_title: input.document_title,
+      signatory_role: input.signatory_role,
+      citizen_notes: input.citizen_notes,
+      original_doc_name: input.original_doc_name,
+      original_doc_data_url: input.original_doc_data_url,
+      status: 'Pending',
+      signed_doc_data_url: '',
+      signed_by_name: '',
+      official_remarks: '',
+      signature_hash: '',
+      created_at: now,
+      updated_at: now,
+    };
+    memorySignRequests = [item, ...memorySignRequests];
     return item;
   }
 }

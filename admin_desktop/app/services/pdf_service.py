@@ -164,3 +164,251 @@ class PDFReportService:
         except Exception:
             pass
         return out
+
+    @staticmethod
+    def _save_b64_temp_image(data_url: str, dest: Path) -> bool:
+        import base64
+
+        if not data_url or "," not in data_url or not data_url.startswith("data:image/"):
+            return False
+        try:
+            raw = base64.b64decode(data_url.split(",", 1)[1])
+            dest.write_bytes(raw)
+            return True
+        except Exception:
+            return False
+
+    def generate_official_certificate_pdf(
+        self,
+        village: dict[str, Any],
+        cert_app: dict[str, Any],
+        signed_by: str,
+        signer_role: str = "Gram Sevak / Sarpanch",
+        signature_b64: str = "",
+        output_path: Path | None = None,
+    ) -> tuple[Path, str, str]:
+        """Generate an official digitally signed bilingual Grampanchayat Certificate PDF + base64 data URL."""
+        import base64
+        import hashlib
+        import qrcode
+        from reportlab.platypus import Image as RLImage
+
+        EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        app_no = str(cert_app["application_no"]).replace("/", "-")
+        out = output_path or (EXPORTS_DIR / f"Certificate_{app_no}.pdf")
+        issued_at = datetime.now().strftime("%d-%m-%Y %I:%M %p")
+        sig_hash = hashlib.sha256(
+            f"{app_no}|{cert_app['applicant_name']}|{cert_app['certificate_type']}|{signed_by}|{issued_at}".encode("utf-8")
+        ).hexdigest()[:16].upper()
+
+        qr_path = EXPORTS_DIR / f"_tmp_cert_qr_{app_no}.png"
+        sig_img_path = EXPORTS_DIR / f"_tmp_cert_sig_{app_no}.png"
+        qr_payload = f"MaziGP-Verified|{app_no}|{cert_app['applicant_name']}|{cert_app['certificate_type']}|{sig_hash}"
+        qrcode.make(qr_payload).save(qr_path)
+        has_sig_img = self._save_b64_temp_image(signature_b64, sig_img_path)
+
+        v_en = village.get("village_name_en", "Awasari Khurd")
+        v_mr = village.get("village_name_mr", "अवसरी खुर्द")
+        tal_en = village.get("taluka_en", "Ambegaon")
+        dist_en = village.get("district_en", "Pune")
+
+        font_name = _register_devanagari_font()
+        doc = SimpleDocTemplate(str(out), pagesize=A4, rightMargin=42, leftMargin=42, topMargin=38, bottomMargin=38)
+        styles = getSampleStyleSheet()
+        top_banner = ParagraphStyle("CertTop", parent=styles["Normal"], fontName=font_name, fontSize=10, alignment=1, textColor=colors.HexColor("#475569"))
+        title_style = ParagraphStyle("CertTitle", parent=styles["Heading1"], fontName=font_name, fontSize=18, alignment=1, textColor=colors.HexColor("#065F46"), spaceAfter=4)
+        sub_style = ParagraphStyle("CertSub", parent=styles["Heading2"], fontName=font_name, fontSize=13, alignment=1, textColor=colors.HexColor("#0F172A"), spaceAfter=10)
+        body_style = ParagraphStyle("CertBody", parent=styles["BodyText"], fontName=font_name, fontSize=11, leading=18, spaceAfter=8)
+        small_style = ParagraphStyle("CertSmall", parent=styles["Normal"], fontName=font_name, fontSize=9, leading=13, textColor=colors.HexColor("#334155"))
+
+        docs_list = cert_app.get("docs") or []
+        uploaded = cert_app.get("uploaded_docs") or []
+        verified_names = [u.get("name", "Doc") for u in uploaded if u.get("status") != "Rejected"] or docs_list or ["Counter Verified"]
+
+        story = [
+            Paragraph("महाराष्ट्र शासन ग्रामविकास विभाग  |  Government of Maharashtra", top_banner),
+            Paragraph(f"ग्रामपंचायत कार्यालय, {v_mr}  (Grampanchayat {v_en})", title_style),
+            Paragraph(f"Taluka: {tal_en}, District: {dist_en} • Pin: {village.get('pincode', '412405')}", top_banner),
+            Spacer(1, 10),
+            Paragraph(f"<u>अधिकृत डिजिटल प्रमाणपत्र  /  OFFICIAL DIGITAL CERTIFICATE</u>", sub_style),
+            Spacer(1, 6),
+        ]
+
+        meta_table = Table(
+            [
+                ["Certificate No / प्रमाणपत्र क्र.", str(cert_app["application_no"]), "Issue Date / दिनांक", issued_at],
+                ["Certificate Type / प्रकार", str(cert_app["certificate_type"]), "Ward / प्रभाग", f"Ward {cert_app.get('ward', '-')}"],
+            ],
+            colWidths=[140, 130, 110, 120],
+        )
+        meta_table.setStyle(TableStyle([
+            ("FONTNAME", (0, 0), (-1, -1), font_name),
+            ("FONTSIZE", (0, 0), (-1, -1), 9.5),
+            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#ECFDF5")),
+            ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#ECFDF5")),
+            ("GRID", (0, 0), (-1, -1), 0.6, colors.HexColor("#CBD5E1")),
+            ("PADDING", (0, 0), (-1, -1), 6),
+        ]))
+        story.extend([meta_table, Spacer(1, 14)])
+
+        story.append(Paragraph(
+            f"प्रमाणित करण्यात येते की, श्री./श्रीमती <b>{cert_app['applicant_name']}</b> (संपर्क: {cert_app['applicant_phone']}), "
+            f"रा. वॉर्ड क्र. {cert_app.get('ward', 1)}, मौजे <b>{v_mr}</b>, ता. {tal_en}, जि. {dist_en} यांची ग्रामपंचायत अभिलेख व "
+            f"सादर केलेल्या कागदपत्रांनुसार यशस्वी पडताळणी करण्यात आली असून त्यांना हा <b>{cert_app['certificate_type']}</b> अधिकृतरीत्या वितरित करण्यात येत आहे.",
+            body_style,
+        ))
+        story.append(Paragraph(
+            f"This is to certify that <b>{cert_app['applicant_name']}</b>, resident of Ward {cert_app.get('ward', 1)}, "
+            f"Village <b>{v_en}</b>, Taluka {tal_en}, District {dist_en}, has passed official Grampanchayat record and document verification "
+            f"and is hereby issued this <b>{cert_app['certificate_type']}</b>.",
+            body_style,
+        ))
+        story.append(Spacer(1, 6))
+        story.append(Paragraph(f"<b>Verified Supporting Documents:</b> {', '.join(verified_names)}", small_style))
+        if cert_app.get("remarks"):
+            story.append(Paragraph(f"<b>Official Verification Remarks:</b> {cert_app['remarks']}", small_style))
+        story.append(Spacer(1, 16))
+
+        sig_cell_items: list[Any] = []
+        if has_sig_img:
+            sig_cell_items.append(RLImage(str(sig_img_path), width=120, height=44))
+        sig_cell_items.append(Paragraph(
+            f"<b>DIGITALLY SIGNED &amp; VERIFIED</b><br/>"
+            f"Signed By: {signed_by} ({signer_role})<br/>"
+            f"Date: {issued_at}<br/>"
+            f"E-Sign Hash: {sig_hash}",
+            small_style,
+        ))
+
+        seal_table = Table(
+            [
+                [
+                    RLImage(str(qr_path), width=92, height=92),
+                    sig_cell_items,
+                ]
+            ],
+            colWidths=[120, 380],
+        )
+        seal_table.setStyle(TableStyle([
+            ("BOX", (0, 0), (-1, -1), 1.0, colors.HexColor("#065F46")),
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("PADDING", (0, 0), (-1, -1), 10),
+        ]))
+        story.append(seal_table)
+        doc.build(story)
+
+        pdf_b64 = "data:application/pdf;base64," + base64.b64encode(out.read_bytes()).decode("ascii")
+        for p in (qr_path, sig_img_path):
+            try:
+                p.unlink(missing_ok=True)
+            except Exception:
+                pass
+        return out, pdf_b64, sig_hash
+
+    def generate_signed_document_pdf(
+        self,
+        village: dict[str, Any],
+        doc_req: dict[str, Any],
+        signed_by: str,
+        signer_role: str,
+        official_remarks: str = "",
+        signature_b64: str = "",
+        output_path: Path | None = None,
+    ) -> tuple[Path, str, str]:
+        """Stamp an official QR seal & digital signature onto a citizen's uploaded document request."""
+        import base64
+        import hashlib
+        import qrcode
+        from reportlab.platypus import Image as RLImage
+
+        EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        req_no = str(doc_req["request_no"]).replace("/", "-")
+        out = output_path or (EXPORTS_DIR / f"Signed_{req_no}.pdf")
+        signed_at = datetime.now().strftime("%d-%m-%Y %I:%M %p")
+        sig_hash = hashlib.sha256(
+            f"{req_no}|{doc_req['citizen_name']}|{doc_req['document_title']}|{signed_by}|{signed_at}".encode("utf-8")
+        ).hexdigest()[:16].upper()
+
+        qr_path = EXPORTS_DIR / f"_tmp_sign_qr_{req_no}.png"
+        sig_img_path = EXPORTS_DIR / f"_tmp_sign_hand_{req_no}.png"
+        doc_img_path = EXPORTS_DIR / f"_tmp_sign_doc_{req_no}.png"
+        qrcode.make(f"MaziGP-ESign|{req_no}|{signer_role}|{signed_by}|{sig_hash}").save(qr_path)
+        has_sig_img = self._save_b64_temp_image(signature_b64, sig_img_path)
+        has_doc_img = self._save_b64_temp_image(str(doc_req.get("original_doc_data_url") or ""), doc_img_path)
+
+        v_en = village.get("village_name_en", "Awasari Khurd")
+        v_mr = village.get("village_name_mr", "अवसरी खुर्द")
+        font_name = _register_devanagari_font()
+        doc = SimpleDocTemplate(str(out), pagesize=A4, rightMargin=40, leftMargin=40, topMargin=36, bottomMargin=36)
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle("SignTitle", parent=styles["Heading1"], fontName=font_name, fontSize=16, alignment=1, textColor=colors.HexColor("#065F46"))
+        body_style = ParagraphStyle("SignBody", parent=styles["BodyText"], fontName=font_name, fontSize=10.5, leading=15)
+        small_style = ParagraphStyle("SignSmall", parent=styles["Normal"], fontName=font_name, fontSize=9, leading=13, textColor=colors.HexColor("#334155"))
+
+        story: list[Any] = [
+            Paragraph(f"ग्रामपंचायत {v_mr} (Grampanchayat {v_en}) — डिजिटल स्वाक्षरी प्रमाणपत्र", title_style),
+            Spacer(1, 8),
+        ]
+        info = Table(
+            [
+                ["E-Sign Ref No", str(doc_req["request_no"]), "Signed Date", signed_at],
+                ["Citizen Name", str(doc_req["citizen_name"]), "Ward / Phone", f"Ward {doc_req.get('ward', 1)} • {doc_req['citizen_phone']}"],
+                ["Document Title", str(doc_req["document_title"]), "Requested Authority", str(doc_req.get("signatory_role", signer_role))],
+            ],
+            colWidths=[110, 150, 110, 140],
+        )
+        info.setStyle(TableStyle([
+            ("FONTNAME", (0, 0), (-1, -1), font_name),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#ECFDF5")),
+            ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#ECFDF5")),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+            ("PADDING", (0, 0), (-1, -1), 6),
+        ]))
+        story.extend([info, Spacer(1, 10)])
+
+        if doc_req.get("citizen_notes"):
+            story.append(Paragraph(f"<b>Citizen Request Notes:</b> {doc_req['citizen_notes']}", body_style))
+        if official_remarks:
+            story.append(Paragraph(f"<b>Official Endorsement / Remarks:</b> {official_remarks}", body_style))
+        story.append(Spacer(1, 8))
+
+        if has_doc_img:
+            story.append(Paragraph(f"<b>Attached Citizen Document ({doc_req.get('original_doc_name') or 'Document'}):</b>", small_style))
+            story.append(Spacer(1, 4))
+            story.append(RLImage(str(doc_img_path), width=360, height=250, kind="proportional"))
+            story.append(Spacer(1, 10))
+        elif doc_req.get("original_doc_name"):
+            story.append(Paragraph(f"<b>Original Submitted File:</b> {doc_req['original_doc_name']} (Authenticated &amp; Endorsed by Office)", small_style))
+            story.append(Spacer(1, 8))
+
+        sig_cell: list[Any] = []
+        if has_sig_img:
+            sig_cell.append(RLImage(str(sig_img_path), width=120, height=44))
+        sig_cell.append(Paragraph(
+            f"<b>DIGITALLY ATTESTED &amp; SIGNED</b><br/>"
+            f"Authority: {signer_role}<br/>"
+            f"Signed By: {signed_by}<br/>"
+            f"Timestamp: {signed_at}<br/>"
+            f"Verification Hash: {sig_hash}",
+            small_style,
+        ))
+
+        seal = Table([[RLImage(str(qr_path), width=88, height=88), sig_cell]], colWidths=[110, 400])
+        seal.setStyle(TableStyle([
+            ("BOX", (0, 0), (-1, -1), 1.0, colors.HexColor("#065F46")),
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("PADDING", (0, 0), (-1, -1), 9),
+        ]))
+        story.append(seal)
+        doc.build(story)
+
+        pdf_b64 = "data:application/pdf;base64," + base64.b64encode(out.read_bytes()).decode("ascii")
+        for p in (qr_path, sig_img_path, doc_img_path):
+            try:
+                p.unlink(missing_ok=True)
+            except Exception:
+                pass
+        return out, pdf_b64, sig_hash

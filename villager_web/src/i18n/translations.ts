@@ -106,6 +106,10 @@ export const TRANSLATIONS: Record<LangCode, Record<string, string>> = {
     pendingApprovalDesc: 'तुमची माहिती आणि मतदार ओळखपत्र ग्रामपंचायत प्रशासनाकडे तपासणीसाठी पाठवले आहे. मंजुरी मिळताच तुम्ही थेट लॉगिन करू शकाल.',
     rejectedTitle: 'नोंदणी विनंती नाकारली ❌',
     logoutBtn: 'लॉगआउट (बाहेर पडा)',
+    emergencyTitle: 'आपत्कालीन सेवा व संपर्क',
+    emergencySub: 'रुग्णालय, शासकीय दवाखाना, डॉक्टर, पोलीस व अग्निशमन सेवा थेट कॉल करा',
+    signingTitle: 'दस्तऐवज ई-स्वाक्षरी (E-Sign)',
+    signingSub: 'सरपंच, ग्रामसेवक किंवा तलाठी यांच्या डिजिटल स्वाक्षरीसाठी कागदपत्रे पाठवा',
   },
   en: {
     brandTitle: 'Mazi Grampanchayat',
@@ -212,5 +216,9 @@ export const TRANSLATIONS: Record<LangCode, Record<string, string>> = {
     pendingApprovalDesc: 'Your registration has been sent to the Grampanchayat Admin. Once accepted after verification, your account unlocks automatically.',
     rejectedTitle: 'Registration Rejected ❌',
     logoutBtn: 'Logout',
+    emergencyTitle: 'Emergency Directory & Helplines',
+    emergencySub: 'Live Hospitals, Govt Hospitals, Doctors, Police & Fire Brigade numbers',
+    signingTitle: 'Digital Document Signing (E-Sign)',
+    signingSub: 'Send documents for Sarpanch, Gram Sevak, or Talathi digital signature & seal',
   },
 };

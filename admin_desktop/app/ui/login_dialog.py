@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from app.db.models import UserSession
 from app.services.auth_service import AuthService, DEMO_USERS
+from app.ui.components.icons import get_crest_pixmap
 
 
 class LoginDialog(QDialog):
@@ -30,8 +31,13 @@ class LoginDialog(QDialog):
         root.setContentsMargins(24, 24, 24, 24)
         root.setSpacing(14)
 
-        title = QLabel("🏛️ Mazi Grampanchayat Admin")
-        title.setStyleSheet("font-size: 20px; font-weight: 700; color: #1B7F4C;")
+        crest = QLabel()
+        crest.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        crest.setPixmap(get_crest_pixmap(68))
+        root.addWidget(crest)
+
+        title = QLabel("Mazi Grampanchayat Admin")
+        title.setStyleSheet("font-size: 20px; font-weight: 700; color: #065F46;")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         sub = QLabel("Awasari Khurd Digital Gram Panchayat Portal")
         sub.setStyleSheet("font-size: 12px; color: #64748B;")

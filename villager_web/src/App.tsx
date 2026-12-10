@@ -5,6 +5,8 @@ import { VoiceComplaintModal } from './components/VoiceComplaintModal';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { AuthPage } from './pages/AuthPage';
 import { ComplaintsPage } from './pages/ComplaintsPage';
+import { DocSigningPage } from './pages/DocSigningPage';
+import { EmergencyPage } from './pages/EmergencyPage';
 import { HomePage } from './pages/HomePage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SchemesPage } from './pages/SchemesPage';
@@ -61,11 +63,13 @@ const VillagerAppInner: React.FC = () => {
         w: next.works.map((x) => [x.id, x.progress_percent, x.status, x.verified_votes, x.flagged_votes]),
         n: next.notices.map((x) => x.id),
         s: next.schemes.map((x) => [x.id, x.is_active]),
-        cert: next.certificates.map((x) => [x.id, x.status]),
+        cert: next.certificates.map((x) => [x.id, x.status, Boolean(x.issued_pdf_data_url)]),
         f: next.finance.length,
         sb: next.sabha.map((x) => [x.id, x.is_past]),
         ws: next.waste.map((x) => [x.id, x.status]),
         ut: (next.utilities || []).map((x) => [x.id, x.status, x.updated_at]),
+        emg: (next.emergency_services || []).map((x) => [x.id, x.contact_number, x.is_active]),
+        sig: (next.sign_requests || []).map((x) => [x.id, x.status, x.updated_at]),
         m: next.connectionMode,
       });
       if (sig !== lastSigRef.current) {
@@ -207,6 +211,17 @@ const VillagerAppInner: React.FC = () => {
           certificates={snapshot.certificates}
           onCertificateCreated={(cert) =>
             setSnapshot((prev) => (prev ? { ...prev, certificates: [cert, ...prev.certificates] } : prev))
+          }
+        />
+      )}
+      {route === 'emergency' && <EmergencyPage services={snapshot.emergency_services || []} />}
+      {route === 'signing' && (
+        <DocSigningPage
+          requests={snapshot.sign_requests || []}
+          onCreated={(req) =>
+            setSnapshot((prev) =>
+              prev ? { ...prev, sign_requests: [req, ...(prev.sign_requests || [])] } : prev
+            )
           }
         />
       )}

@@ -468,3 +468,49 @@ CREATE TABLE IF NOT EXISTS citizen_accounts (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Emergency Directory (Hospital, Govt Hospital, Police, Fire Brigade, On-Call Doctor)
+CREATE TABLE IF NOT EXISTS emergency_services (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name_en TEXT NOT NULL,
+    name_mr TEXT NOT NULL,
+    category TEXT NOT NULL,
+    contact_number TEXT NOT NULL,
+    secondary_number TEXT DEFAULT '',
+    address TEXT DEFAULT '',
+    ward INT NOT NULL DEFAULT 0,
+    availability TEXT NOT NULL DEFAULT '24x7',
+    notes TEXT DEFAULT '',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Digital Document Signing Requests (Sarpanch / Gram Sevak / Talathi E-Sign Desk)
+CREATE TABLE IF NOT EXISTS document_sign_requests (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    request_no TEXT NOT NULL UNIQUE,
+    citizen_name TEXT NOT NULL,
+    citizen_phone TEXT NOT NULL,
+    ward INT NOT NULL DEFAULT 1,
+    document_title TEXT NOT NULL,
+    signatory_role TEXT NOT NULL DEFAULT 'Sarpanch',
+    citizen_notes TEXT DEFAULT '',
+    original_doc_name TEXT DEFAULT '',
+    original_doc_data_url TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Pending' CHECK (status IN ('Pending', 'Signed', 'Rejected')),
+    signed_doc_data_url TEXT DEFAULT '',
+    signed_by_name TEXT DEFAULT '',
+    official_remarks TEXT DEFAULT '',
+    signature_hash TEXT DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Extensions to certificate_applications for document proof upload & signed PDF generation
+ALTER TABLE certificate_applications ADD COLUMN IF NOT EXISTS uploaded_docs JSONB NOT NULL DEFAULT '[]'::JSONB;
+ALTER TABLE certificate_applications ADD COLUMN IF NOT EXISTS doc_verification_notes TEXT DEFAULT '';
+ALTER TABLE certificate_applications ADD COLUMN IF NOT EXISTS verified_by TEXT DEFAULT '';
+ALTER TABLE certificate_applications ADD COLUMN IF NOT EXISTS issued_pdf_data_url TEXT DEFAULT '';
+ALTER TABLE certificate_applications ADD COLUMN IF NOT EXISTS issued_qr_token TEXT DEFAULT '';
+ALTER TABLE certificate_applications ADD COLUMN IF NOT EXISTS signed_at TIMESTAMPTZ;

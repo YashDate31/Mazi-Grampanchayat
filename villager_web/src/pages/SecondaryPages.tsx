@@ -7,12 +7,34 @@ import type {
   FinancialTransaction,
   GramSabhaMeeting,
   Notice,
+  UploadedCertificateDoc,
   WasteSchedule,
   WorkItem,
 } from '../types/database';
 
+const CERT_DOC_REQUIREMENTS: Record<string, string[]> = {
+  'रहिवासी दाखला (Residence)': ['रेशन कार्ड प्रत', 'वीज बिल / घरपट्टी पावती'],
+  'जन्म दाखला (Birth Form 5)': ['रुग्णालय जन्म नोंद पावती', 'पालक ओळखपत्र प्रत'],
+  'मृत्यू दाखला (Death Form 6)': ['रुग्णालय / वैद्यकीय मृत्यू अहवाल', 'अर्जदार ओळखपत्र प्रत'],
+  'विवाह नोंदणी दाखला (Marriage)': ['विवाह पत्रिका / फोटो', 'वधू-वर व साक्षीदार ओळखपत्र प्रत'],
+  'नमुना ८ अ मालमत्ता उतारा (Namuna 8A)': ['जुनी घरपट्टी पावती', 'मालमत्ता / ७/१२ उतारा'],
+  'थकबाकी नसलेला दाखला (No Dues)': ['मागील कर पावती', 'ओळखपत्र प्रत'],
+  'बांधकाम / नळ / वीज ना-हरकत (NOC)': ['नकाशा / जागा कागदपत्र', 'घरपट्टी थकबाकी नसलेली पावती'],
+  'हयातीचा दाखला (Living Certificate)': ['स्वतःचा फोटो', 'पेन्शन / ओळखपत्र प्रत'],
+  'उत्पन्न शिफारस दाखला (Income)': ['रेशन कार्ड प्रत', 'स्वयंघोषणा पत्र'],
+};
+
+async function readDocAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}
+
 /* ============================================================================
-   1. CERTIFICATES APPLY & TRACKER
+   1. CERTIFICATES APPLY & TRACKER (With Doc Upload + Official Signed PDF)
    ============================================================================ */
 export const CertificatesPage: React.FC<{
   certificates: CertificateApplication[];
@@ -20,14 +42,18 @@ export const CertificatesPage: React.FC<{
 }> = ({ certificates, onCertificateCreated }) => {
   const { lang, t } = useLanguage();
   const profile = getCitizenProfile();
-  const [certType, setCertType] = useState('रहिवासी दाखला (Residence)');
+  const certOptions = Object.keys(CERT_DOC_REQUIREMENTS);
+  const [certType, setCertType] = useState(certOptions[0]);
   const [name, setName] = useState(profile.full_name);
   const [phone, setPhone] = useState(profile.phone);
   const [ward, setWard] = useState(profile.ward || 3);
+  const [uploadedDocs, setUploadedDocs] = useState<UploadedCertificateDoc[]>([]);
   const [statusFilter, setStatusFilter] = useState<'All' | 'Pending' | 'Approved'>('All');
   const [submittedMsg, setSubmittedMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const requiredDocs = CERT_DOC_REQUIREMENTS[certType] || ['ओळखपत्र प्रत'];
 
   const handleApply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,14 +69,16 @@ export const CertificatesPage: React.FC<{
       applicant_phone: phone.trim(),
       ward,
       certificate_type: certType,
-      docs: ['रेशन कार्ड प्रत', 'रहिवास पुरावा'],
+      docs: requiredDocs,
+      uploaded_docs: uploadedDocs,
     });
     setSubmitting(false);
+    setUploadedDocs([]);
     onCertificateCreated(item);
     setSubmittedMsg(
       lang === 'mr'
-        ? `अर्ज ${item.application_no} यशस्वीपणे नोंदवला गेला!`
-        : `Application ${item.application_no} submitted!`
+        ? `अर्ज ${item.application_no} आणि ${uploadedDocs.length} कागदपत्रे यशस्वीपणे पाठवली!`
+        : `Application ${item.application_no} submitted with ${uploadedDocs.length} doc(s)!`
     );
   };
 
@@ -69,19 +97,57 @@ export const CertificatesPage: React.FC<{
 
       <form onSubmit={(e) => void handleApply(e)} className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-3">
         <div className="text-[14px] font-bold text-on-surface">
-          {lang === 'mr' ? 'नवीन दाखला अर्ज' : 'New Certificate Application'}
+          {lang === 'mr' ? 'नवीन दाखला अर्ज (कागदपत्रांसह)' : 'New Certificate Application (Upload Docs)'}
         </div>
         <select
           value={certType}
           onChange={(e) => setCertType(e.target.value)}
           className="w-full rounded-md border-outline text-[13.5px]"
         >
-          <option>रहिवासी दाखला (Residence)</option>
-          <option>जन्म दाखला (Birth)</option>
-          <option>मृत्यू दाखला (Death)</option>
-          <option>उत्पन्नाचा दाखला (Income)</option>
-          <option>विवाह नोंदणी दाखला (Marriage)</option>
+          {certOptions.map((opt) => (
+            <option key={opt} value={opt}>
+              {opt}
+            </option>
+          ))}
         </select>
+
+        <div className="bg-surface rounded-md border border-outline-variant p-2.5 text-[11.5px] space-y-1">
+          <div className="font-bold text-primary">
+            {lang === 'mr' ? 'आवश्यक कागदपत्रे (फोटो/PDF जोडा):' : 'Required Supporting Documents:'}
+          </div>
+          <ul className="list-disc pl-4 text-on-surface-variant">
+            {requiredDocs.map((d) => (
+              <li key={d}>{d}</li>
+            ))}
+          </ul>
+          <input
+            type="file"
+            multiple
+            accept="image/*,application/pdf"
+            onChange={async (e) => {
+              const files = Array.from(e.target.files || []);
+              const loaded = await Promise.all(
+                files.map(async (f) => ({
+                  name: f.name,
+                  data_url: await readDocAsDataUrl(f),
+                  status: 'Pending' as const,
+                }))
+              );
+              setUploadedDocs((prev) => [...prev, ...loaded]);
+            }}
+            className="block w-full pt-1 text-[11.5px] text-on-surface-variant"
+          />
+          {uploadedDocs.length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-1">
+              {uploadedDocs.map((doc, idx) => (
+                <span key={`${doc.name}-${idx}`} className="px-2 py-0.5 rounded-full bg-primary-container text-primary text-[10.5px] font-semibold">
+                  📎 {doc.name}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div className="grid grid-cols-2 gap-2">
           <input
             type="text"
@@ -109,11 +175,6 @@ export const CertificatesPage: React.FC<{
             </option>
           ))}
         </select>
-        <p className="text-[11px] text-muted">
-          {lang === 'mr'
-            ? 'कागदपत्र पडताळणी पंचायत कार्यालयात केली जाईल (येथे ID नंबर टाकण्याची गरज नाही).'
-            : 'Documents are verified at the Panchayat counter — no ID numbers required here.'}
-        </p>
         <button
           type="submit"
           disabled={submitting}
@@ -128,7 +189,7 @@ export const CertificatesPage: React.FC<{
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[15px] font-bold text-on-surface">
-            {lang === 'mr' ? 'अर्जांची स्थिती' : 'Application Status'}
+            {lang === 'mr' ? 'अर्जांची स्थिती व डाउनलोड' : 'Application Status & Downloads'}
           </h2>
           <div className="flex gap-1.5">
             {(['All', 'Pending', 'Approved'] as const).map((st) => (
@@ -147,7 +208,7 @@ export const CertificatesPage: React.FC<{
         </div>
 
         {filteredCerts.map((c) => (
-          <div key={c.id} className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-1.5">
+          <div key={c.id} className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-metric font-bold text-primary">{c.application_no}</span>
               <StatusPill status={c.status} />
@@ -156,6 +217,25 @@ export const CertificatesPage: React.FC<{
             <div className="text-[12px] text-on-surface-variant">
               {c.applicant_name} • {c.remarks}
             </div>
+            {c.uploaded_docs && c.uploaded_docs.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {c.uploaded_docs.map((d, idx) => (
+                  <span key={`${d.name}-${idx}`} className="px-2 py-0.5 rounded bg-surface border border-outline text-[10.5px]">
+                    📄 {d.name} ({d.status})
+                  </span>
+                ))}
+              </div>
+            )}
+            {c.status === 'Approved' && c.issued_pdf_data_url && (
+              <a
+                href={c.issued_pdf_data_url}
+                download={`${c.application_no}_Certificate.pdf`}
+                className="inline-flex items-center justify-center gap-1.5 w-full py-2 rounded-lg bg-primary text-on-primary text-[12.5px] font-bold"
+              >
+                <span className="material-symbols-outlined text-[17px]">download</span>
+                {lang === 'mr' ? 'अधिकृत डिजिटल दाखला PDF डाउनलोड करा' : 'Download Signed Certificate PDF'}
+              </a>
+            )}
           </div>
         ))}
       </div>

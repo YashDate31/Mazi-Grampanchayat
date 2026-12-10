@@ -55,6 +55,7 @@ class ScaffoldRepositories:
         rows = self.db.query_all(sql, tuple(params))
         for r in rows:
             r["docs"] = json.loads(r.get("submitted_doc_checklist_json") or "[]")
+            r["uploaded_docs"] = json.loads(r.get("uploaded_docs_json") or "[]")
         return rows
 
     def create_certificate(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -62,17 +63,18 @@ class ScaffoldRepositories:
         now = utc_now_iso()
         cnt = self.db.query_one("SELECT COUNT(*) AS cnt FROM certificate_applications")
         seq = (int(cnt["cnt"]) if cnt else 0) + 50
-        prefix = "".join(w[0] for w in data["certificate_type"].split()[:2]).upper()
+        prefix = "".join(w[0] for w in data["certificate_type"].split()[:2] if w and w[0].isalnum()).upper() or "CERT"
         app_no = f"{prefix}{datetime.now().year}-{seq:03d}"
         sla = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
         docs = [d.strip() for d in data.get("docs", []) if d.strip()]
+        uploaded_docs = data.get("uploaded_docs") or []
         self.db.execute(
             """
             INSERT INTO certificate_applications (
                 id, application_no, applicant_name, applicant_phone, ward,
-                certificate_type, submitted_doc_checklist_json, status, sla_deadline,
-                remarks, applied_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?, ?, ?)
+                certificate_type, submitted_doc_checklist_json, uploaded_docs_json,
+                status, sla_deadline, remarks, applied_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?, ?, ?)
             """,
             (
                 cid,
@@ -82,8 +84,9 @@ class ScaffoldRepositories:
                 int(data.get("ward", 1)),
                 data["certificate_type"],
                 json.dumps(docs, ensure_ascii=False),
+                json.dumps(uploaded_docs, ensure_ascii=False),
                 sla,
-                data.get("remarks", "Submitted at Panchayat counter"),
+                data.get("remarks", "Submitted via Villager Web / Counter"),
                 now,
                 now,
             ),
@@ -91,6 +94,7 @@ class ScaffoldRepositories:
         row = self.db.query_one("SELECT * FROM certificate_applications WHERE id = ?", (cid,))
         assert row is not None
         row["docs"] = docs
+        row["uploaded_docs"] = uploaded_docs
         self.db.enqueue_sync("certificate_applications", cid, "UPSERT", {
             "id": cid,
             "application_no": app_no,
@@ -107,26 +111,58 @@ class ScaffoldRepositories:
         })
         return row
 
-    def update_certificate_status(self, cert_id: str, status: str, remarks: str = "") -> dict[str, Any] | None:
-        now = utc_now_iso()
-        self.db.execute(
-            "UPDATE certificate_applications SET status = ?, remarks = COALESCE(NULLIF(?, ''), remarks), updated_at = ? WHERE id = ?",
-            (status, remarks, now, cert_id),
-        )
+    def get_certificate_by_id(self, cert_id: str) -> dict[str, Any] | None:
         row = self.db.query_one("SELECT * FROM certificate_applications WHERE id = ?", (cert_id,))
-        if row:
-            self.db.enqueue_sync("certificate_applications", cert_id, "UPSERT", {
-                "id": cert_id,
-                "application_no": row["application_no"],
-                "applicant_name": row["applicant_name"],
-                "applicant_phone": row["applicant_phone"],
-                "ward": row["ward"],
-                "certificate_type": row["certificate_type"],
-                "status": status,
-                "remarks": row["remarks"],
-                "updated_at": now,
-            })
+        if not row:
+            return None
+        row["docs"] = json.loads(row.get("submitted_doc_checklist_json") or "[]")
+        row["uploaded_docs"] = json.loads(row.get("uploaded_docs_json") or "[]")
         return row
+
+    def verify_and_issue_certificate(
+        self,
+        cert_id: str,
+        status: str,
+        uploaded_docs: list[dict[str, Any]] | None = None,
+        remarks: str = "",
+        verified_by: str = "",
+        issued_pdf_data_url: str = "",
+        issued_qr_token: str = "",
+    ) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        signed_at = now if status == "Approved" else None
+        docs_json = json.dumps(uploaded_docs, ensure_ascii=False) if uploaded_docs is not None else None
+        self.db.execute(
+            """
+            UPDATE certificate_applications
+            SET status = ?,
+                uploaded_docs_json = COALESCE(?, uploaded_docs_json),
+                doc_verification_notes = COALESCE(NULLIF(?, ''), doc_verification_notes),
+                verified_by = COALESCE(NULLIF(?, ''), verified_by),
+                issued_pdf_data_url = COALESCE(NULLIF(?, ''), issued_pdf_data_url),
+                issued_qr_token = COALESCE(NULLIF(?, ''), issued_qr_token),
+                signed_at = COALESCE(?, signed_at),
+                remarks = COALESCE(NULLIF(?, ''), remarks),
+                updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                status,
+                docs_json,
+                remarks,
+                verified_by,
+                issued_pdf_data_url,
+                issued_qr_token,
+                signed_at,
+                remarks,
+                now,
+                cert_id,
+            ),
+        )
+        return self.get_certificate_by_id(cert_id)
+
+    def update_certificate_status(self, cert_id: str, status: str, remarks: str = "") -> dict[str, Any] | None:
+        return self.verify_and_issue_certificate(cert_id, status, remarks=remarks)
 
     # --- Financial Management ---
     def list_finance(self, tx_type: str = "All", financial_year: str = "All") -> list[dict[str, Any]]:
@@ -531,3 +567,151 @@ class ScaffoldRepositories:
             ("msg91_template_id", "msg91_template_id"),
         ):
             self.set_config(key, str(getattr(settings, attr, "") or ""))
+
+    # --- Emergency Services Directory (Live synced to Villager Web) ---
+    def list_emergency_services(self, category: str = "All", active_only: bool = False) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM emergency_services WHERE 1=1"
+        params: list[Any] = []
+        if active_only:
+            sql += " AND is_active = 1"
+        if category and category != "All":
+            sql += " AND category = ?"
+            params.append(category)
+        sql += " ORDER BY is_active DESC, category ASC, name_en ASC"
+        rows = self.db.query_all(sql, tuple(params))
+        for r in rows:
+            r["is_active"] = bool(r.get("is_active", 1))
+        return rows
+
+    def create_emergency_service(self, data: dict[str, Any]) -> dict[str, Any]:
+        eid = str(uuid.uuid4())
+        now = utc_now_iso()
+        self.db.execute(
+            """
+            INSERT INTO emergency_services (
+                id, name_en, name_mr, category, contact_number, secondary_number,
+                address, ward, availability, notes, is_active, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+            """,
+            (
+                eid,
+                data["name_en"].strip(),
+                (data.get("name_mr") or data["name_en"]).strip(),
+                data["category"].strip(),
+                data["contact_number"].strip(),
+                (data.get("secondary_number") or "").strip(),
+                (data.get("address") or "").strip(),
+                int(data.get("ward") or 0),
+                (data.get("availability") or "24x7").strip(),
+                (data.get("notes") or "").strip(),
+                now,
+                now,
+            ),
+        )
+        row = self.db.query_one("SELECT * FROM emergency_services WHERE id = ?", (eid,))
+        assert row is not None
+        row["is_active"] = bool(row["is_active"])
+        return row
+
+    def update_emergency_service(self, service_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        self.db.execute(
+            """
+            UPDATE emergency_services
+            SET name_en = ?, name_mr = ?, category = ?, contact_number = ?, secondary_number = ?,
+                address = ?, ward = ?, availability = ?, notes = ?, is_active = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                data["name_en"].strip(),
+                (data.get("name_mr") or data["name_en"]).strip(),
+                data["category"].strip(),
+                data["contact_number"].strip(),
+                (data.get("secondary_number") or "").strip(),
+                (data.get("address") or "").strip(),
+                int(data.get("ward") or 0),
+                (data.get("availability") or "24x7").strip(),
+                (data.get("notes") or "").strip(),
+                1 if data.get("is_active", True) else 0,
+                now,
+                service_id,
+            ),
+        )
+        row = self.db.query_one("SELECT * FROM emergency_services WHERE id = ?", (service_id,))
+        if row:
+            row["is_active"] = bool(row["is_active"])
+        return row
+
+    def toggle_emergency_active(self, service_id: str) -> None:
+        self.db.execute(
+            "UPDATE emergency_services SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END, updated_at = ? WHERE id = ?",
+            (utc_now_iso(), service_id),
+        )
+
+    def delete_emergency_service(self, service_id: str) -> None:
+        self.db.execute("DELETE FROM emergency_services WHERE id = ?", (service_id,))
+
+    # --- Digital Document Signing Desk (Sarpanch / Gram Sevak / Talathi E-Sign) ---
+    def list_sign_requests(self, status: str = "All") -> list[dict[str, Any]]:
+        sql = "SELECT * FROM document_sign_requests WHERE 1=1"
+        params: list[Any] = []
+        if status and status != "All":
+            sql += " AND status = ?"
+            params.append(status)
+        sql += " ORDER BY CASE status WHEN 'Pending' THEN 0 WHEN 'Signed' THEN 1 ELSE 2 END, created_at DESC"
+        return self.db.query_all(sql, tuple(params))
+
+    def create_sign_request(self, data: dict[str, Any]) -> dict[str, Any]:
+        sid = str(uuid.uuid4())
+        now = utc_now_iso()
+        cnt = self.db.query_one("SELECT COUNT(*) AS cnt FROM document_sign_requests")
+        seq = (int(cnt["cnt"]) if cnt else 0) + 1
+        req_no = f"SIGN{datetime.now().year}-{seq:03d}"
+        self.db.execute(
+            """
+            INSERT INTO document_sign_requests (
+                id, request_no, citizen_name, citizen_phone, ward, document_title,
+                signatory_role, citizen_notes, original_doc_name, original_doc_data_url,
+                status, signed_doc_data_url, signed_by_name, official_remarks,
+                signature_hash, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', '', '', '', '', ?, ?)
+            """,
+            (
+                sid,
+                req_no,
+                data["citizen_name"].strip(),
+                data["citizen_phone"].strip(),
+                int(data.get("ward") or 1),
+                data["document_title"].strip(),
+                (data.get("signatory_role") or "Sarpanch").strip(),
+                (data.get("citizen_notes") or "").strip(),
+                (data.get("original_doc_name") or "").strip(),
+                data.get("original_doc_data_url") or "",
+                now,
+                now,
+            ),
+        )
+        row = self.db.query_one("SELECT * FROM document_sign_requests WHERE id = ?", (sid,))
+        assert row is not None
+        return row
+
+    def complete_sign_request(
+        self,
+        req_id: str,
+        status: str,
+        signed_by_name: str,
+        official_remarks: str = "",
+        signed_doc_data_url: str = "",
+        signature_hash: str = "",
+    ) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        self.db.execute(
+            """
+            UPDATE document_sign_requests
+            SET status = ?, signed_by_name = ?, official_remarks = ?,
+                signed_doc_data_url = ?, signature_hash = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (status, signed_by_name, official_remarks, signed_doc_data_url, signature_hash, now, req_id),
+        )
+        return self.db.query_one("SELECT * FROM document_sign_requests WHERE id = ?", (req_id,))

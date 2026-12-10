@@ -29,28 +29,32 @@ def _svg_icon(path_body: str, color: str = "#475569", size: int = 20) -> QIcon:
 CREST_LOGO_SVG = """
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#16A34A"/>
-      <stop offset="100%" stop-color="#15803D"/>
+    <linearGradient id="shieldBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#065F46"/>
+      <stop offset="100%" stop-color="#022C22"/>
+    </linearGradient>
+    <linearGradient id="goldRing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#D97706"/>
     </linearGradient>
   </defs>
-  <circle cx="32" cy="32" r="30" fill="#ECFDF5" stroke="#BBF7D0" stroke-width="2"/>
-  <path d="M8 46 Q22 38 34 45 T56 44 L56 54 Q32 62 8 54 Z" fill="#22C55E" opacity="0.25"/>
-  <path d="M12 48 Q26 42 40 48 T54 47" stroke="#16A34A" stroke-width="2.5" fill="none"/>
-  <!-- Panchayat Hall / Dome -->
-  <path d="M22 28 L32 20 L42 28 Z" fill="url(#g1)"/>
-  <rect x="24" y="28" width="16" height="14" rx="1" fill="#15803D"/>
-  <rect x="27" y="31" width="2.5" height="9" fill="#FFFFFF"/>
-  <rect x="31" y="31" width="2.5" height="9" fill="#FFFFFF"/>
-  <rect x="35" y="31" width="2.5" height="9" fill="#FFFFFF"/>
+  <!-- Civic Emblem Shield with Saffron-Gold Ring -->
+  <circle cx="32" cy="32" r="30" fill="url(#shieldBg)" stroke="url(#goldRing)" stroke-width="2.6"/>
+  <circle cx="32" cy="32" r="25.5" fill="none" stroke="#10B981" stroke-width="0.9" stroke-dasharray="2 2"/>
+  <!-- Rising Sun & Village Horizon -->
+  <path d="M18 39 A14 14 0 0 1 46 39 Z" fill="#F59E0B" opacity="0.28"/>
+  <!-- Panchayat Bhavan Dome & Pillars -->
+  <path d="M19 29 L32 19 L45 29 Z" fill="url(#goldRing)"/>
+  <rect x="22" y="29" width="20" height="14" rx="1.5" fill="#ECFDF5"/>
+  <rect x="25" y="32" width="3" height="9" rx="0.6" fill="#065F46"/>
+  <rect x="30.5" y="32" width="3" height="9" rx="0.6" fill="#065F46"/>
+  <rect x="36" y="32" width="3" height="9" rx="0.6" fill="#065F46"/>
   <!-- Flag -->
-  <line x1="32" y1="14" x2="32" y2="20" stroke="#15803D" stroke-width="1.8"/>
-  <path d="M32 14 L39 16 L32 18 Z" fill="#16A34A"/>
-  <!-- Trees -->
-  <circle cx="15" cy="34" r="5" fill="#16A34A"/>
-  <rect x="14" y="38" width="2" height="6" fill="#15803D"/>
-  <circle cx="49" cy="34" r="5" fill="#16A34A"/>
-  <rect x="48" y="38" width="2" height="6" fill="#15803D"/>
+  <line x1="32" y1="10" x2="32" y2="19" stroke="#FBBF24" stroke-width="1.8"/>
+  <path d="M32 10 L41 13 L32 16 Z" fill="#F97316"/>
+  <!-- Digital Leaf / Prosperity Base -->
+  <path d="M14 46 Q32 54 50 46" stroke="#34D399" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+  <circle cx="32" cy="48" r="2.2" fill="#FBBF24"/>
 </svg>
 """
 
@@ -90,6 +94,8 @@ ICON_PATHS = {
     "notices": '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
     "reports": '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
     "users": '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    "emergency": '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+    "doc_signing": '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
     "settings": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
     "calendar": '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
     "search": '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
@@ -107,7 +113,7 @@ def get_village_banner_pixmap(width: int = 340, height: int = 92) -> QPixmap:
 
 
 def get_nav_icon(key: str, active: bool = False, size: int = 18) -> QIcon:
-    color = "#15803D" if active else "#475569"
+    color = "#FBBF24" if active else "#94D3B8"
     return _svg_icon(ICON_PATHS.get(key, ICON_PATHS["dashboard"]), color=color, size=size)
 
 

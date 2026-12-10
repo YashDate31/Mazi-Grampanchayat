@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from app.db.repositories.scheme_repo import SchemeRepository
 from app.i18n.translator import Translator
 from app.services.sms.sms_service import SMSService
+from app.ui.components.smooth_scroll import make_page_scroll
 from app.ui.components.status_badge import badge_cell
 
 
@@ -124,9 +125,7 @@ class SchemesView(QWidget):
         self.sms_service = sms_service
         self._active_filter = "All"
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 14)
-        root.setSpacing(12)
+        root = make_page_scroll(self)
 
         crumb = QLabel("🏠 Dashboard  ›  Government Schemes (Yojana)")
         crumb.setObjectName("Breadcrumb")
@@ -167,6 +166,7 @@ class SchemesView(QWidget):
         root.addWidget(f_card)
 
         self.table = QTableWidget(0, 6)
+        self.table.setMinimumHeight(400)
         self.table.setShowGrid(False)
         self.table.setHorizontalHeaderLabels([
             "Scheme Name", "Category & Dept", "Benefit", "Required Documents Checklist", "Status", "Actions",

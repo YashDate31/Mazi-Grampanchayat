@@ -117,6 +117,12 @@ export interface Notice {
   sent_at: string;
 }
 
+export interface UploadedCertificateDoc {
+  name: string;
+  data_url: string;
+  status: 'Pending' | 'Verified' | 'Rejected';
+}
+
 export interface CertificateApplication {
   id: string;
   application_no: string;
@@ -125,9 +131,47 @@ export interface CertificateApplication {
   ward: number;
   certificate_type: string;
   submitted_doc_checklist: string[];
+  uploaded_docs?: UploadedCertificateDoc[];
+  verified_by?: string;
+  issued_pdf_data_url?: string;
+  issued_qr_token?: string;
   status: CertificateStatus;
   remarks: string;
   applied_at: string;
+}
+
+export interface EmergencyService {
+  id: string;
+  name_en: string;
+  name_mr: string;
+  category: string;
+  contact_number: string;
+  secondary_number: string;
+  address: string;
+  ward: number;
+  availability: string;
+  notes: string;
+  is_active: boolean;
+}
+
+export interface DocumentSignRequest {
+  id: string;
+  request_no: string;
+  citizen_name: string;
+  citizen_phone: string;
+  ward: number;
+  document_title: string;
+  signatory_role: string;
+  citizen_notes: string;
+  original_doc_name: string;
+  original_doc_data_url: string;
+  status: 'Pending' | 'Signed' | 'Rejected';
+  signed_doc_data_url: string;
+  signed_by_name: string;
+  official_remarks: string;
+  signature_hash: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface FinancialTransaction {
@@ -199,6 +243,8 @@ export type AppRoute =
   | 'profile'
   | 'works'
   | 'certificates'
+  | 'emergency'
+  | 'signing'
   | 'notices'
   | 'sabha'
   | 'waste';

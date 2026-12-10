@@ -21,11 +21,14 @@ from app.services.ai.base import AIService
 from app.services.pdf_service import PDFReportService
 from app.services.sms.sms_service import SMSService
 from app.ui.components.sidebar import SidebarWidget
+from app.ui.components.smooth_scroll import install_smooth_scrolling
 from app.ui.components.toast import ToastBanner
 from app.ui.components.topbar import TopBarWidget
 from app.ui.copilot_drawer import CopilotDrawer
 from app.ui.views.complaints_view import ComplaintsView
 from app.ui.views.dashboard_view import DashboardView
+from app.ui.views.doc_signing_view import DocSigningView
+from app.ui.views.emergency_view import EmergencyView
 from app.ui.views.notices_view import NoticesView
 from app.ui.views.phase2_views import CertificatesView, FinanceView, GramSabhaView, UsersView, WasteView
 from app.ui.views.reports_view import ReportsView
@@ -95,7 +98,9 @@ class MainWindow(QMainWindow):
         self.views: dict[str, QWidget] = {
             "dashboard": DashboardView(self.analytics_repo, self.scaffold_repo, translator, session, self._navigate),
             "complaints": ComplaintsView(self.complaint_repo, ai_service, sms_service, translator, session, self.show_toast, self._on_data_changed),
-            "certificates": CertificatesView(self.scaffold_repo, sms_service, self.show_toast, self._on_data_changed),
+            "certificates": CertificatesView(self.scaffold_repo, sms_service, self.show_toast, self._on_data_changed, pdf_service, session),
+            "doc_signing": DocSigningView(self.scaffold_repo, pdf_service, sms_service, session, self.show_toast, self._on_data_changed),
+            "emergency": EmergencyView(self.scaffold_repo, self.show_toast, self._on_data_changed),
             "schemes": SchemesView(self.scheme_repo, translator, self.show_toast, self._on_data_changed, sms_service),
             "finance": FinanceView(self.scaffold_repo, self.show_toast, self._on_data_changed),
             "works": WorksView(self.work_repo, translator, self.show_toast, self._on_data_changed),
@@ -109,9 +114,7 @@ class MainWindow(QMainWindow):
         for widget in self.views.values():
             self.stack.addWidget(widget)
 
-        for tbl in self.findChildren(QTableWidget):
-            tbl.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-            tbl.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        install_smooth_scrolling(self)
 
         self.sidebar.nav_selected.connect(self._on_nav)
         self.topbar.sidebar_toggled.connect(lambda: self.sidebar.setVisible(not self.sidebar.isVisible()))

@@ -29,6 +29,7 @@ from app.db.repositories.notice_repo import NoticeRepository
 from app.i18n.translator import Translator
 from app.services.ai.base import AIService
 from app.services.sms.sms_service import SMSService
+from app.ui.components.smooth_scroll import make_page_scroll
 from app.ui.components.status_badge import badge_cell
 
 
@@ -291,9 +292,7 @@ class NoticesView(QWidget):
         self.on_data_changed = on_data_changed
         self._channel_filter = "All"
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 14)
-        root.setSpacing(12)
+        root = make_page_scroll(self)
 
         crumb = QLabel("🏠 Dashboard  ›  Notices & Alerts")
         crumb.setObjectName("Breadcrumb")
@@ -330,6 +329,7 @@ class NoticesView(QWidget):
         root.addWidget(self.tabs)
 
         self.table = QTableWidget(0, 7)
+        self.table.setMinimumHeight(380)
         self.table.setShowGrid(False)
         self.table.setHorizontalHeaderLabels(["Title", "Category", "Channel", "Target Audience", "Date", "Status", "Action"])
         self.table.verticalHeader().setVisible(False)

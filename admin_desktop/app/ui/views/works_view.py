@@ -35,6 +35,7 @@ from app.i18n.translator import Translator
 from app.services.pdf_service import PDFReportService
 from app.ui.components.kpi_card import KpiCard
 from app.ui.components.photo_lightbox import PhotoLightbox, pixmap_from_src
+from app.ui.components.smooth_scroll import make_page_scroll
 from app.ui.components.status_badge import badge_cell
 
 
@@ -222,9 +223,7 @@ class WorksView(QWidget):
         self.notify_cb = notify_cb
         self.on_data_changed = on_data_changed
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 14)
-        root.setSpacing(12)
+        root = make_page_scroll(self)
 
         crumb = QLabel("🏠 Dashboard  ›  Works & Tenders  ›  Track of Work")
         crumb.setObjectName("Breadcrumb")
@@ -284,6 +283,7 @@ class WorksView(QWidget):
         root.addWidget(f_card)
 
         self.table = QTableWidget(0, 10)
+        self.table.setMinimumHeight(400)
         self.table.setShowGrid(False)
         self.table.setHorizontalHeaderLabels([
             "Work Code", "Work Name", "Ward", "Department", "Estimated Cost",

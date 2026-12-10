@@ -24,6 +24,7 @@ from app.db.repositories.scaffold_repos import ScaffoldRepositories
 from app.db.repositories.work_repo import WorkRepository
 from app.services.ai.base import AIService
 from app.services.pdf_service import PDFReportService
+from app.ui.components.smooth_scroll import make_page_scroll
 
 
 class ReportsView(QWidget):
@@ -48,9 +49,7 @@ class ReportsView(QWidget):
         self._last_brief: dict[str, Any] | None = None
         self._last_snapshot: dict[str, Any] | None = None
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 14)
-        root.setSpacing(12)
+        root = make_page_scroll(self)
 
         crumb = QLabel("🏠 Dashboard  ›  Reports & Analytics")
         crumb.setObjectName("Breadcrumb")

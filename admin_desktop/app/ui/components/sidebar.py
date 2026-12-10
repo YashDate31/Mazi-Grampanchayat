@@ -14,6 +14,8 @@ NAV_ITEMS = [
     ("dashboard", "nav_dashboard"),
     ("complaints", "nav_complaints"),
     ("certificates", "nav_certificates"),
+    ("doc_signing", "nav_doc_signing"),
+    ("emergency", "nav_emergency"),
     ("schemes", "nav_schemes"),
     ("finance", "nav_finance"),
     ("works", "nav_works"),
@@ -63,13 +65,14 @@ class SidebarWidget(QWidget):
 
         sep = QFrame()
         sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet("color: #E2E8F0;")
+        sep.setStyleSheet("background-color: #14533E; max-height: 1px; border: none;")
         root.addWidget(sep)
 
         scroll = SmoothScrollArea()
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll_inner = QWidget()
+        scroll_inner.setStyleSheet("background: transparent;")
         nav_layout = QVBoxLayout(scroll_inner)
         nav_layout.setContentsMargins(0, 4, 0, 4)
         nav_layout.setSpacing(4)

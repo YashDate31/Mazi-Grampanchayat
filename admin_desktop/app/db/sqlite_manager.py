@@ -165,6 +165,12 @@ CREATE TABLE IF NOT EXISTS certificate_applications (
     ward INTEGER,
     certificate_type TEXT NOT NULL,
     submitted_doc_checklist_json TEXT NOT NULL DEFAULT '[]',
+    uploaded_docs_json TEXT NOT NULL DEFAULT '[]',
+    doc_verification_notes TEXT DEFAULT '',
+    verified_by TEXT DEFAULT '',
+    issued_pdf_data_url TEXT DEFAULT '',
+    issued_qr_token TEXT DEFAULT '',
+    signed_at TEXT,
     status TEXT NOT NULL DEFAULT 'Pending',
     sla_deadline TEXT,
     remarks TEXT DEFAULT '',
@@ -259,6 +265,42 @@ CREATE TABLE IF NOT EXISTS app_config (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS emergency_services (
+    id TEXT PRIMARY KEY,
+    name_en TEXT NOT NULL,
+    name_mr TEXT NOT NULL,
+    category TEXT NOT NULL,
+    contact_number TEXT NOT NULL,
+    secondary_number TEXT DEFAULT '',
+    address TEXT DEFAULT '',
+    ward INTEGER NOT NULL DEFAULT 0,
+    availability TEXT NOT NULL DEFAULT '24x7',
+    notes TEXT DEFAULT '',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS document_sign_requests (
+    id TEXT PRIMARY KEY,
+    request_no TEXT NOT NULL UNIQUE,
+    citizen_name TEXT NOT NULL,
+    citizen_phone TEXT NOT NULL,
+    ward INTEGER NOT NULL DEFAULT 1,
+    document_title TEXT NOT NULL,
+    signatory_role TEXT NOT NULL DEFAULT 'Sarpanch',
+    citizen_notes TEXT DEFAULT '',
+    original_doc_name TEXT DEFAULT '',
+    original_doc_data_url TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Pending',
+    signed_doc_data_url TEXT DEFAULT '',
+    signed_by_name TEXT DEFAULT '',
+    official_remarks TEXT DEFAULT '',
+    signature_hash TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sync_queue (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     entity_type TEXT NOT NULL,
@@ -299,6 +341,12 @@ class SQLiteManager:
                 "ALTER TABLE complaints ADD COLUMN citizen_verified INTEGER",
                 "ALTER TABLE works ADD COLUMN verified_votes INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE works ADD COLUMN flagged_votes INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE certificate_applications ADD COLUMN uploaded_docs_json TEXT NOT NULL DEFAULT '[]'",
+                "ALTER TABLE certificate_applications ADD COLUMN doc_verification_notes TEXT DEFAULT ''",
+                "ALTER TABLE certificate_applications ADD COLUMN verified_by TEXT DEFAULT ''",
+                "ALTER TABLE certificate_applications ADD COLUMN issued_pdf_data_url TEXT DEFAULT ''",
+                "ALTER TABLE certificate_applications ADD COLUMN issued_qr_token TEXT DEFAULT ''",
+                "ALTER TABLE certificate_applications ADD COLUMN signed_at TEXT",
             ]
             for stmt in migrations:
                 try:

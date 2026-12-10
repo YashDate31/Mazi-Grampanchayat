@@ -74,7 +74,13 @@ class AnalyticsRepository:
         wrk = self.db.query_one("SELECT COALESCE(MAX(updated_at), '') AS m FROM works") or {}
         utl = self.db.query_one("SELECT COALESCE(MAX(updated_at), '') AS m FROM utility_status") or {}
         cit = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM citizen_accounts") or {}
-        return f"{c.get('n', 0)}:{c.get('m', '')}|{cert.get('n', 0)}:{cert.get('m', '')}|{wrk.get('m', '')}|{utl.get('m', '')}|{cit.get('n', 0)}:{cit.get('m', '')}"
+        emg = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM emergency_services") or {}
+        sig = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM document_sign_requests") or {}
+        return (
+            f"{c.get('n', 0)}:{c.get('m', '')}|{cert.get('n', 0)}:{cert.get('m', '')}|"
+            f"{wrk.get('m', '')}|{utl.get('m', '')}|{cit.get('n', 0)}:{cit.get('m', '')}|"
+            f"{emg.get('n', 0)}:{emg.get('m', '')}|{sig.get('n', 0)}:{sig.get('m', '')}"
+        )
 
     # --- Read-Only Tools for Admin AI Copilot ---
     def get_complaint_stats_by_ward(self, ward: int | None = None, status: str | None = None) -> list[dict[str, Any]]:

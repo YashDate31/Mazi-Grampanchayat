@@ -56,6 +56,18 @@ class WebCertIn(BaseModel):
     ward: int
     certificate_type: str
     docs: list[str] = []
+    uploaded_docs: list[dict[str, Any]] = []
+
+
+class SignRequestIn(BaseModel):
+    citizen_name: str
+    citizen_phone: str
+    ward: int = 1
+    document_title: str
+    signatory_role: str = "Sarpanch"
+    citizen_notes: str = ""
+    original_doc_name: str = ""
+    original_doc_data_url: str = ""
 
 
 class CitizenRegisterIn(BaseModel):
@@ -124,6 +136,8 @@ def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) ->
             m["agenda_items"] = m.get("agenda", [])
             m["is_past"] = bool(m.get("is_past"))
         utilities = scaffold_repo.list_utilities()
+        emergency_services = scaffold_repo.list_emergency_services(active_only=True)
+        sign_requests = scaffold_repo.list_sign_requests()
 
         return {
             "village": village,
@@ -136,6 +150,8 @@ def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) ->
             "waste": waste,
             "sabha": sabha,
             "utilities": utilities,
+            "emergency_services": emergency_services,
+            "sign_requests": sign_requests,
         }
 
     @app.post("/api/ai/triage")
@@ -217,11 +233,18 @@ def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) ->
                 "ward": payload.ward,
                 "certificate_type": payload.certificate_type,
                 "docs": payload.docs,
+                "uploaded_docs": payload.uploaded_docs,
                 "remarks": "Submitted via Villager Web App",
             }
         )
         created["submitted_doc_checklist"] = created.get("docs", [])
         return created
+
+    @app.post("/api/sign-requests")
+    def create_sign_request(payload: SignRequestIn) -> dict[str, Any]:
+        if not payload.citizen_name.strip() or not payload.document_title.strip():
+            raise HTTPException(status_code=400, detail="Citizen name and document title are required.")
+        return scaffold_repo.create_sign_request(payload.model_dump())
 
     @app.post("/api/citizens/register")
     def register_citizen(payload: CitizenRegisterIn) -> dict[str, Any]:

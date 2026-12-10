@@ -175,7 +175,7 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
     translator = Translator("en")
     session = auth.login_offline_demo("Sarpanch (Suresh Patil)")
     win = MainWindow(settings, db, sync_engine, translator, session, ai, sms, pdf)
-    assert len(win.views) == 12
+    assert len(win.views) == 14
     for tab_key in win.views:
         win._on_nav(tab_key)
     win.topbar.sidebar_toggled.emit()
@@ -318,5 +318,68 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
     sch_sms = sms.broadcast_new_scheme(new_sch)
     assert len(sch_sms) >= 1
     assert any(log["event_type"] == "scheme_added" for log in scaffold_repo.list_sms_logs())
+
+    # 13. Emergency Services Directory + Official Certificate PDF + Digital E-Sign Desk
+    emg = scaffold_repo.create_emergency_service({
+        "name_en": "Village Fire Tender",
+        "name_mr": "गाव अग्निशमन वाहन",
+        "category": "Fire Brigade",
+        "contact_number": "101",
+        "secondary_number": "+91 2133 229900",
+        "ward": 1,
+        "availability": "24x7",
+    })
+    assert any(e["id"] == emg["id"] for e in client.get("/api/snapshot").json()["emergency_services"])
+
+    # Certificate doc verification & signed official PDF issuance
+    vp = scaffold_repo.get_village_profile()
+    cert_pdf_path, cert_b64, cert_hash = pdf.generate_official_certificate_pdf(
+        village=vp,
+        cert_app=cert,
+        signed_by="Suresh Patil",
+        signer_role="Sarpanch",
+        output_path=tmp_path / "official_cert.pdf",
+    )
+    assert cert_pdf_path.exists() and cert_b64.startswith("data:application/pdf;base64,") and len(cert_hash) == 16
+    issued = scaffold_repo.verify_and_issue_certificate(
+        cert["id"],
+        status="Approved",
+        remarks="Verified & Signed",
+        verified_by="Suresh Patil",
+        issued_pdf_data_url=cert_b64,
+        issued_qr_token=cert_hash,
+    )
+    assert issued["issued_qr_token"] == cert_hash
+
+    # Digital E-Sign Request endpoint + signed PDF stamp
+    sig_res = client.post("/api/sign-requests", json={
+        "citizen_name": "Sunita Jadhav",
+        "citizen_phone": "+91 9765001122",
+        "ward": 4,
+        "document_title": "Bonafide Recommendation",
+        "signatory_role": "Sarpanch",
+        "citizen_notes": "Please sign",
+        "original_doc_name": "letter.txt",
+    })
+    assert sig_res.status_code == 200
+    sig_row = sig_res.json()
+    sig_pdf_path, sig_b64, sig_hash = pdf.generate_signed_document_pdf(
+        village=vp,
+        doc_req=sig_row,
+        signed_by="Suresh Patil",
+        signer_role="Sarpanch",
+        official_remarks="Verified and signed",
+        output_path=tmp_path / "signed_doc.pdf",
+    )
+    assert sig_pdf_path.exists() and sig_b64.startswith("data:application/pdf;base64,")
+    done_sig = scaffold_repo.complete_sign_request(
+        sig_row["id"],
+        status="Signed",
+        signed_by_name="Suresh Patil",
+        official_remarks="Signed",
+        signed_doc_data_url=sig_b64,
+        signature_hash=sig_hash,
+    )
+    assert done_sig["status"] == "Signed"
 
     db.close()

@@ -49,10 +49,30 @@ describe('Mazi Grampanchayat Villager Mobile Web App', () => {
     });
     fireEvent.click(screen.getByLabelText('Close'));
 
-    // Return Home, verify Live Utilities & One-Tap Voice Complaint modal
+    // Return Home, verify Live Utilities & Emergency + E-Sign + Voice Complaint modal
     fireEvent.click(screen.getByText('Home'));
     expect(screen.getByText('Water Supply')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Emergency'));
+    await waitFor(() => {
+      expect(screen.getByText('Emergency Directory & Helplines')).toBeInTheDocument();
+    });
     expect(screen.getByText('108 Ambulance')).toBeInTheDocument();
+    expect(screen.getByText(/Primary Health Centre/i)).toBeInTheDocument();
+
+    // Open Digital E-Sign page & submit document request
+    fireEvent.click(screen.getByText('Services'));
+    fireEvent.click(screen.getByText('Digital Document Signing (E-Sign)'));
+    await waitFor(() => {
+      expect(screen.getByText('Digital Document Signing (E-Sign)')).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Farm Road NOC/i), { target: { value: 'Farm Road NOC Test' } });
+    fireEvent.click(screen.getByText(/Send for E-Sign/i));
+    await waitFor(() => {
+      expect(screen.getByText(/sent for digital signature/i)).toBeInTheDocument();
+    });
+
+    // Return Home & test One-Tap Voice Complaint modal
+    fireEvent.click(screen.getByText('Home'));
     fireEvent.click(screen.getByText('🎙️ Speak Complaint (One-Tap)'));
     const voiceInput = screen.getByPlaceholderText(/Water pipeline broken/i);
     fireEvent.change(voiceInput, { target: { value: 'Ward 4 water pipe broken near school' } });

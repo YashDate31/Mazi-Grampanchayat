@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable
 
 from PySide6.QtCore import Qt
@@ -11,6 +13,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -30,13 +33,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.db.models import UserSession
 from app.db.repositories.scaffold_repos import ScaffoldRepositories
+from app.services.pdf_service import PDFReportService
 from app.services.sms.sms_service import SMSService
 from app.ui.components.charts import CategoryExpenseDonutWidget, FinanceTrendChartWidget
 from app.ui.components.kpi_card import KpiCard
 from app.ui.components.photo_lightbox import PhotoLightbox, pixmap_from_src
-from app.ui.components.smooth_scroll import SmoothScrollArea
+from app.ui.components.smooth_scroll import SmoothScrollArea, make_page_scroll
 from app.ui.components.status_badge import badge_cell
+from app.ui.views.doc_signing_view import SignaturePadWidget
 
 
 def _crumb_and_header(crumb_text: str, title: str, subtitle: str, btn_text: str | None = None, btn_cb=None) -> tuple[QVBoxLayout, QPushButton | None]:
@@ -127,6 +133,113 @@ class NewCertificateDialog(QDialog):
         }
 
 
+class CertificateVerifyDialog(QDialog):
+    """Inspect villager supporting documents, verify/reject each, digitally sign, & issue official PDF."""
+
+    def __init__(self, cert: dict[str, Any], parent=None) -> None:
+        super().__init__(parent)
+        self.cert = cert
+        self.decision = ""
+        self.setWindowTitle(f"Verify & Issue Certificate — {cert['application_no']}")
+        self.setMinimumWidth(580)
+
+        root = QVBoxLayout(self)
+        root.setSpacing(10)
+
+        info = QLabel(
+            f"<b>{cert['application_no']} — {cert['certificate_type']}</b><br>"
+            f"Applicant: <b>{cert['applicant_name']}</b> (Ward {cert.get('ward', '-')} • {cert['applicant_phone']})<br>"
+            f"Declared Checklist: {', '.join(cert.get('docs') or [])}"
+        )
+        info.setWordWrap(True)
+        info.setStyleSheet("background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:10px;")
+        root.addWidget(info)
+
+        uploaded = list(cert.get("uploaded_docs") or [])
+        self._doc_combos: list[tuple[dict[str, Any], QComboBox]] = []
+        root.addWidget(QLabel(f"<b>Uploaded Supporting Documents ({len(uploaded)}):</b>"))
+        if uploaded:
+            for doc in uploaded:
+                row_f = QFrame()
+                row_f.setObjectName("Card")
+                rl = QHBoxLayout(row_f)
+                rl.setContentsMargins(10, 6, 10, 6)
+                rl.addWidget(QLabel(f"📄 {doc.get('name', 'Document')}"), 1)
+                data_url = str(doc.get("data_url") or "")
+                if data_url:
+                    view_b = QPushButton("🔍 View")
+                    view_b.setObjectName("SecondaryBtn")
+                    view_b.clicked.connect(lambda _=False, src=data_url, nm=doc.get("name", "Doc"): self._view_doc(src, nm))
+                    rl.addWidget(view_b)
+                cb = QComboBox()
+                cb.addItems(["Verified", "Pending", "Rejected"])
+                cb.setCurrentText(doc.get("status") or "Pending")
+                rl.addWidget(cb)
+                self._doc_combos.append((doc, cb))
+                root.addWidget(row_f)
+        else:
+            no_doc = QLabel("No digital attachments uploaded — verify physical documents at counter.")
+            no_doc.setStyleSheet("color:#64748B; font-size:12px;")
+            root.addWidget(no_doc)
+
+        role_row = QHBoxLayout()
+        role_row.addWidget(QLabel("<b>Signing Authority:</b>"))
+        self.authority_combo = QComboBox()
+        self.authority_combo.addItems(["Gram Sevak & Sarpanch", "Sarpanch", "Gram Sevak", "Talathi"])
+        role_row.addWidget(self.authority_combo, 1)
+        root.addLayout(role_row)
+
+        root.addWidget(QLabel("<b>Official Digital Signature (Draw below or leave blank for Digital QR Seal):</b>"))
+        self.sig_pad = SignaturePadWidget(500, 105, self)
+        root.addWidget(self.sig_pad)
+        clr = QPushButton("Clear Signature")
+        clr.setObjectName("SecondaryBtn")
+        clr.clicked.connect(self.sig_pad.clear)
+        root.addWidget(clr, alignment=Qt.AlignmentFlag.AlignLeft)
+
+        self.remarks_in = QTextEdit(cert.get("remarks") or "")
+        self.remarks_in.setPlaceholderText("Official verification remarks...")
+        self.remarks_in.setFixedHeight(54)
+        root.addWidget(self.remarks_in)
+
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        rej = QPushButton("❌ Reject")
+        rej.setObjectName("SecondaryBtn")
+        rej.clicked.connect(self._reject)
+        iss = QPushButton("✅ Verify Docs, Sign & Issue Certificate PDF")
+        iss.setObjectName("PrimaryBtn")
+        iss.clicked.connect(self._approve)
+        btns.addWidget(rej)
+        btns.addWidget(iss)
+        root.addLayout(btns)
+
+    def _view_doc(self, src: str, name: str) -> None:
+        if pixmap_from_src(src):
+            PhotoLightbox(src, f"Supporting Document — {name}", self).exec()
+            return
+        if "," in src:
+            dest, _ = QFileDialog.getSaveFileName(self, "Save Document to View", name)
+            if dest:
+                Path(dest).write_bytes(base64.b64decode(src.split(",", 1)[1]))
+
+    def _approve(self) -> None:
+        for _doc, cb in self._doc_combos:
+            if cb.currentText() == "Pending":
+                cb.setCurrentText("Verified")
+        self.decision = "Approved"
+        self.accept()
+
+    def _reject(self) -> None:
+        if not self.remarks_in.toPlainText().strip():
+            self.remarks_in.setPlainText("Supporting documents incomplete or rejected on verification.")
+        self.decision = "Rejected"
+        self.accept()
+
+    def updated_docs(self) -> list[dict[str, Any]]:
+        return [{**doc, "status": cb.currentText()} for doc, cb in self._doc_combos]
+
+
 class CertificatesView(QWidget):
     def __init__(
         self,
@@ -134,21 +247,23 @@ class CertificatesView(QWidget):
         sms_service: SMSService,
         notify_cb: Callable[[str, str], None],
         on_data_changed: Callable[[], None],
+        pdf_service: PDFReportService | None = None,
+        session: UserSession | None = None,
     ) -> None:
         super().__init__()
         self.repo = repo
         self.sms_service = sms_service
         self.notify_cb = notify_cb
         self.on_data_changed = on_data_changed
+        self.pdf_service = pdf_service or PDFReportService()
+        self.session = session
         self._status_filter = "All"
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 14)
-        root.setSpacing(12)
+        root = make_page_scroll(self)
         hdr_lay, _ = _crumb_and_header(
             "🏠 Dashboard  ›  Certificate Applications",
-            "Certificate Management",
-            "Process Birth, Death, Domicile, Income & Residence applications (Plain-text checklists only)",
+            "Certificate Management & Digital Issuance",
+            "Verify villager uploaded documents, apply Sarpanch / Gram Sevak e-sign, and issue official PDF certificates",
             "+ New Application",
             self._new_app,
         )
@@ -178,16 +293,17 @@ class CertificatesView(QWidget):
         root.addLayout(bar)
 
         self.table = QTableWidget(0, 7)
+        self.table.setMinimumHeight(400)
         self.table.setShowGrid(False)
         self.table.setHorizontalHeaderLabels([
-            "Application ID", "Applicant", "Certificate Type", "Checklist", "Applied Date", "Status", "Actions"
+            "Application ID", "Applicant", "Certificate Type", "Docs & Proofs", "Applied Date", "Status", "Actions"
         ])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(5, 124)
-        self.table.setColumnWidth(6, 200)
-        root.addWidget(self.table, 1)
+        self.table.setColumnWidth(6, 225)
+        root.addWidget(self.table)
         self.refresh()
 
     def _on_tab(self, idx: int) -> None:
@@ -210,7 +326,11 @@ class CertificatesView(QWidget):
             app_lbl.setContentsMargins(4, 2, 4, 2)
             self.table.setCellWidget(i, 1, app_lbl)
             self.table.setItem(i, 2, QTableWidgetItem(r["certificate_type"]))
-            self.table.setItem(i, 3, QTableWidgetItem(", ".join(r["docs"])))
+            uploaded = r.get("uploaded_docs") or []
+            doc_summary = ", ".join(r["docs"])
+            if uploaded:
+                doc_summary = f"[{len(uploaded)} uploaded file(s)] {doc_summary}"
+            self.table.setItem(i, 3, QTableWidgetItem(doc_summary))
             self.table.setItem(i, 4, QTableWidgetItem(r["applied_at"][:10]))
             self.table.setCellWidget(i, 5, badge_cell(r["status"]))
 
@@ -218,16 +338,10 @@ class CertificatesView(QWidget):
             wl = QHBoxLayout(wrap)
             wl.setContentsMargins(4, 4, 4, 4)
             wl.setSpacing(6)
-            app_btn = QPushButton("Approve")
-            app_btn.setStyleSheet("background:#1B7F4C;color:#FFF;border:none;border-radius:6px;padding:5px 10px;font-size:11.5px;font-weight:600;")
-            app_btn.setEnabled(r["status"] != "Approved")
-            app_btn.clicked.connect(lambda _=False, cid=r["id"]: self._set_status(cid, "Approved"))
-            rej_btn = QPushButton("Reject")
-            rej_btn.setStyleSheet("background:#FFF;color:#0F172A;border:1px solid #CBD5E1;border-radius:6px;padding:5px 10px;font-size:11.5px;font-weight:500;")
-            rej_btn.setEnabled(r["status"] not in ("Approved", "Rejected"))
-            rej_btn.clicked.connect(lambda _=False, cid=r["id"]: self._set_status(cid, "Rejected"))
-            wl.addWidget(app_btn)
-            wl.addWidget(rej_btn)
+            verify_btn = QPushButton("📄 Inspect & Issue" if r["status"] != "Approved" else "✅ Issued / Re-Sign")
+            verify_btn.setObjectName("PrimaryBtn" if r["status"] != "Approved" else "SecondaryBtn")
+            verify_btn.clicked.connect(lambda _=False, row=r: self._open_verify_dialog(row))
+            wl.addWidget(verify_btn)
             self.table.setCellWidget(i, 6, wrap)
 
     def _new_app(self) -> None:
@@ -237,6 +351,47 @@ class CertificatesView(QWidget):
             self.refresh()
             self.on_data_changed()
             self.notify_cb(f"Certificate application {created['application_no']} registered.", "success")
+
+    def _open_verify_dialog(self, cert_row: dict[str, Any]) -> None:
+        dlg = CertificateVerifyDialog(cert_row, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        remarks = dlg.remarks_in.toPlainText().strip()
+        signer_name = self.session.full_name if self.session else "Grampanchayat Official"
+        if dlg.decision == "Approved":
+            village = self.repo.get_village_profile()
+            cert_for_pdf = {**cert_row, "uploaded_docs": dlg.updated_docs(), "remarks": remarks}
+            _, pdf_b64, sig_hash = self.pdf_service.generate_official_certificate_pdf(
+                village=village,
+                cert_app=cert_for_pdf,
+                signed_by=signer_name,
+                signer_role=dlg.authority_combo.currentText(),
+                signature_b64=dlg.sig_pad.to_data_url(),
+            )
+            row = self.repo.verify_and_issue_certificate(
+                cert_row["id"],
+                status="Approved",
+                uploaded_docs=dlg.updated_docs(),
+                remarks=remarks or "Verified & digitally signed certificate issued",
+                verified_by=signer_name,
+                issued_pdf_data_url=pdf_b64,
+                issued_qr_token=sig_hash,
+            )
+        else:
+            row = self.repo.verify_and_issue_certificate(
+                cert_row["id"],
+                status="Rejected",
+                uploaded_docs=dlg.updated_docs(),
+                remarks=remarks,
+                verified_by=signer_name,
+            )
+        if row:
+            self.sms_service.notify_certificate_updated(
+                row["applicant_phone"], row["application_no"], row["certificate_type"], row["status"], row["id"]
+            )
+            self.refresh()
+            self.on_data_changed()
+            self.notify_cb(f"{row['application_no']} marked {row['status']} & SMS queued.", "success")
 
     def _set_status(self, cert_id: str, status: str) -> None:
         row = self.repo.update_certificate_status(cert_id, status)
@@ -318,9 +473,7 @@ class FinanceView(QWidget):
         self.notify_cb = notify_cb
         self.on_data_changed = on_data_changed
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 14)
-        root.setSpacing(12)
+        root = make_page_scroll(self)
         hdr_lay, _ = _crumb_and_header(
             "🏠 Dashboard  ›  Financial Management",
             "Financial Overview & Transparency Ledger",
@@ -367,13 +520,14 @@ class FinanceView(QWidget):
         root.addLayout(f_row)
 
         self.table = QTableWidget(0, 6)
+        self.table.setMinimumHeight(340)
         self.table.setShowGrid(False)
         self.table.setHorizontalHeaderLabels(["Date", "Type", "Category", "Description", "Reference", "Amount"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(1, 105)
-        root.addWidget(self.table, 1)
+        root.addWidget(self.table)
         self.refresh()
 
     def refresh(self) -> None:
@@ -463,9 +617,7 @@ class WasteView(QWidget):
         super().__init__()
         self.repo = repo
         self.notify_cb = notify_cb
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 14)
-        root.setSpacing(12)
+        root = make_page_scroll(self)
         hdr_lay, _ = _crumb_and_header(
             "🏠 Dashboard  ›  Waste Management",
             "Waste Management",
@@ -476,6 +628,7 @@ class WasteView(QWidget):
         root.addLayout(hdr_lay)
 
         self.table = QTableWidget(0, 6)
+        self.table.setMinimumHeight(380)
         self.table.setShowGrid(False)
         self.table.setHorizontalHeaderLabels(["Ward", "Area", "Collection Time", "Worker / Vehicle", "Status", "Action"])
         self.table.verticalHeader().setVisible(False)
@@ -483,7 +636,7 @@ class WasteView(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(4, 120)
         self.table.setColumnWidth(5, 135)
-        root.addWidget(self.table, 1)
+        root.addWidget(self.table)
         self.refresh()
 
     def refresh(self) -> None:
@@ -761,9 +914,7 @@ class UsersView(QWidget):
         super().__init__()
         self.repo = repo
         self.notify_cb = notify_cb
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 14, 20, 14)
-        root.setSpacing(12)
+        root = make_page_scroll(self)
         hdr_lay, _ = _crumb_and_header(
             "🏠 Dashboard  ›  Manage Users",
             "Citizen Verification & Users (RBAC)",
@@ -780,6 +931,7 @@ class UsersView(QWidget):
         cit_lay = QVBoxLayout(cit_tab)
         cit_lay.setContentsMargins(6, 8, 6, 6)
         self.cit_table = QTableWidget(0, 6)
+        self.cit_table.setMinimumHeight(380)
         self.cit_table.setShowGrid(False)
         self.cit_table.setHorizontalHeaderLabels(["Photo", "Full Name", "Voter ID", "Ward / Phone", "Status", "Verify Action"])
         self.cit_table.verticalHeader().setVisible(False)
@@ -798,6 +950,7 @@ class UsersView(QWidget):
         staff_lay = QVBoxLayout(staff_tab)
         staff_lay.setContentsMargins(6, 8, 6, 6)
         self.table = QTableWidget(0, 7)
+        self.table.setMinimumHeight(380)
         self.table.setShowGrid(False)
         self.table.setHorizontalHeaderLabels(["Full Name", "Role", "Department", "Ward", "Phone", "Status", "Action"])
         self.table.verticalHeader().setVisible(False)
