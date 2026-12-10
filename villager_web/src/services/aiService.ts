@@ -1,74 +1,173 @@
 import type { LangCode, Scheme } from '../types/database';
 import type { VillageSnapshot } from './dataService';
 
+const GROQ_KEY = import.meta.env.VITE_GROQ_API_KEY?.trim() || '';
+const GROQ_MODEL = import.meta.env.VITE_GROQ_MODEL?.trim() || 'openai/gpt-oss-120b';
 const GEMINI_KEY = import.meta.env.VITE_GEMINI_API_KEY?.trim() || '';
 const GEMINI_MODEL = import.meta.env.VITE_GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+const IS_TEST = import.meta.env.MODE === 'test';
+
+export function isGroqEnabled(): boolean {
+  return Boolean(GROQ_KEY);
+}
 
 export async function askGramMitra(
   query: string,
   lang: LangCode,
-  snapshot: VillageSnapshot
+  snapshot: VillageSnapshot,
+  history: Array<{ role: 'user' | 'bot'; text: string }> = []
 ): Promise<string> {
   const q = query.trim();
   if (!q) return '';
 
-  // 1. Live Gemini Free Tier REST call when VITE_GEMINI_API_KEY is configured
-  if (GEMINI_KEY) {
-    try {
-      const context = {
-        village: snapshot.village.village_name_mr,
-        notices: snapshot.notices.map((n) => ({ title: n.title_mr, body: n.body_mr })),
-        schemes: snapshot.schemes.map((s) => ({
-          name: s.name_mr,
-          benefit: s.benefit_amount_text,
-          docs: s.required_documents_mr,
-        })),
-        openComplaints: snapshot.complaints.slice(0, 6).map((c) => ({
-          ticket: c.ticket_number,
-          title: c.title_mr,
-          status: c.status,
-          ward: c.ward,
-        })),
-        works: snapshot.works.map((w) => ({
-          title: w.title_mr,
-          progress: `${w.progress_percent}%`,
-          status: w.status,
-        })),
-      };
+  const context = {
+    village: `${snapshot.village.village_name_en} (${snapshot.village.village_name_mr}), Tal. ${snapshot.village.taluka_en}, Dist. ${snapshot.village.district_en}`,
+    helpline: snapshot.village.helpline_phone,
+    notices: snapshot.notices.slice(0, 6).map((n) => ({
+      title_mr: n.title_mr,
+      title_en: n.title_en,
+      body_mr: n.body_mr,
+      audience: n.target_audience,
+    })),
+    schemes: snapshot.schemes.slice(0, 8).map((s) => ({
+      name_mr: s.name_mr,
+      name_en: s.name_en,
+      benefit: s.benefit_amount_text,
+      eligibility_mr: s.eligibility_mr,
+      docs_mr: s.required_documents_mr,
+    })),
+    complaints: snapshot.complaints.slice(0, 10).map((c) => ({
+      ticket: c.ticket_number,
+      title_mr: c.title_mr,
+      status: c.status,
+      dept: c.assigned_department,
+      ward: c.ward,
+    })),
+    works: snapshot.works.slice(0, 8).map((w) => ({
+      code: w.work_code,
+      title_mr: w.title_mr,
+      progress: `${w.progress_percent}%`,
+      status: w.status,
+      cost: w.estimated_cost,
+      ward: w.ward,
+    })),
+    utilities: (snapshot.utilities || []).map((u) => ({
+      name: u.label_mr,
+      status: u.status,
+      detail: u.detail_mr,
+    })),
+    emergency_services: (snapshot.emergency_services || []).slice(0, 8).map((e) => ({
+      name: e.name_mr,
+      category: e.category,
+      phone: e.contact_number,
+      availability: e.availability,
+    })),
+    gram_sabha: snapshot.sabha.slice(0, 4).map((m) => ({
+      title: m.title_mr,
+      date: m.meeting_date,
+      venue: m.venue,
+    })),
+  };
 
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(GEMINI_KEY)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  {
-                    text: `You are "Gram Mitra" (ग्राम मित्र), the friendly digital assistant for Gram Panchayat ${snapshot.village.village_name_en}. Reply concisely in ${lang === 'mr' ? 'polite Marathi (Devanagari)' : 'clear English'} using ONLY this live village data:\n${JSON.stringify(context)}\n\nVillager question: ${q}`,
-                  },
-                ],
-              },
-            ],
-          }),
+  if (!IS_TEST) {
+    // 1. Live Groq LLM (Browser Direct via VITE_GROQ_API_KEY)
+    if (GROQ_KEY) {
+      const models = GROQ_MODEL === 'openai/gpt-oss-20b' ? [GROQ_MODEL] : [GROQ_MODEL, 'openai/gpt-oss-20b'];
+      for (const modelId of models) {
+        try {
+          const messages = [
+            {
+              role: 'system',
+              content:
+                `You are "Gram Mitra AI" (ग्राम मित्र), the official 24x7 helpful Grampanchayat assistant for ${snapshot.village.village_name_en} (${snapshot.village.village_name_mr}). ` +
+                `Prefer ${lang === 'mr' ? 'polite natural Marathi (Devanagari)' : 'clear concise English'} (or match the citizen's language if they write in English/Marathi/Hinglish). ` +
+                `Answer accurately using this live village data (cite ticket numbers, scheme names, emergency numbers, and work progress directly). Keep responses concise and easy to read on mobile:\n` +
+                JSON.stringify(context),
+            },
+            ...history.slice(-6).map((h) => ({
+              role: h.role === 'bot' ? 'assistant' : 'user',
+              content: h.text,
+            })),
+            { role: 'user', content: q },
+          ];
+          const payload: Record<string, unknown> = {
+            model: modelId,
+            messages,
+            max_completion_tokens: 750,
+            temperature: 0.3,
+          };
+          if (modelId.includes('gpt-oss')) {
+            payload.reasoning_effort = 'low';
+          }
+          const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${GROQ_KEY}`,
+            },
+            body: JSON.stringify(payload),
+          });
+          if (resp.ok) {
+            const data = await resp.json();
+            const text = data?.choices?.[0]?.message?.content?.trim();
+            if (text) return text;
+          }
+        } catch {
+          // try backup model or Local Bridge proxy below
         }
-      );
+      }
+    }
 
-      if (resp.ok) {
-        const data = await resp.json();
-        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) return text;
+    // 2. Local Sync Bridge Groq Proxy (/api/ai/chat uses Admin Desktop dual Groq keys)
+    try {
+      const bridgeResp = await fetch('http://127.0.0.1:8787/api/ai/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: q, lang, history: history.slice(-6) }),
+      });
+      if (bridgeResp.ok) {
+        const data = await bridgeResp.json();
+        if (data?.reply) return String(data.reply);
       }
     } catch {
-      // Fallback cleanly to ₹0 offline assistant below
+      // continue to Gemini or offline fallback
+    }
+
+    // 3. Optional Gemini Free Tier REST call if configured
+    if (GEMINI_KEY) {
+      try {
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(GEMINI_KEY)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    {
+                      text: `You are "Gram Mitra" (ग्राम मित्र), assistant for Gram Panchayat ${snapshot.village.village_name_en}. Reply concisely in ${lang === 'mr' ? 'polite Marathi (Devanagari)' : 'clear English'} using this live village data:\n${JSON.stringify(context)}\n\nVillager question: ${q}`,
+                    },
+                  ],
+                },
+              ],
+            }),
+          }
+        );
+        if (resp.ok) {
+          const data = await resp.json();
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text) return text;
+        }
+      } catch {
+        // Fallback cleanly to offline RAG assistant below
+      }
     }
   }
 
-  // 2. ₹0 Built-in Offline RAG Fallback
+  // 4. Built-in Offline RAG Fallback
   const low = q.toLowerCase();
 
-  // Ticket status lookup (#GP2026-0487 or 0487)
   const ticketMatch = q.match(/(?:#?gp\d{4}-)?(\d{4})/i);
   if (ticketMatch) {
     const num = ticketMatch[1];
@@ -90,10 +189,10 @@ export async function askGramMitra(
   }
 
   if (/scheme|yojana|योजना|farmer|शेतकरी|घरकुल|solar|पंप|scholarship/.test(low)) {
-    const names = snapshot.schemes.map((s) => (lang === 'mr' ? `• ${s.name_mr} (${s.benefit_amount_text})` : `• ${s.name_en} (${s.benefit_amount_text})`)).join('\n');
-    return lang === 'mr'
-      ? `उपलब्ध प्रमुख सरकारी योजना:\n${names}`
-      : `Available Government Schemes:\n${names}`;
+    const names = snapshot.schemes
+      .map((s) => (lang === 'mr' ? `• ${s.name_mr} (${s.benefit_amount_text})` : `• ${s.name_en} (${s.benefit_amount_text})`))
+      .join('\n');
+    return lang === 'mr' ? `उपलब्ध प्रमुख सरकारी योजना:\n${names}` : `Available Government Schemes:\n${names}`;
   }
 
   if (/fund|budget|निधी|खर्च|work|काम|road|रस्ता/.test(low)) {

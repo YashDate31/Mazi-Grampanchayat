@@ -58,9 +58,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <div className="text-[16px] font-bold text-on-surface truncate">{profile.full_name}</div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="text-[16px] font-bold text-on-surface truncate">{profile.full_name}</div>
+            {loggedInUser?.voter_id === 'GUEST' && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10.5px] font-bold">
+                {lang === 'mr' ? 'अतिथी प्रवेश (Guest)' : 'Guest Access'}
+              </span>
+            )}
+          </div>
           <div className="text-[12.5px] font-metric text-on-surface-variant">
-            {loggedInUser?.voter_id ? `Voter ID: ${loggedInUser.voter_id} • ` : ''}
+            {loggedInUser?.voter_id && loggedInUser.voter_id !== 'GUEST' ? `Voter ID: ${loggedInUser.voter_id} • ` : ''}
             {profile.phone}
           </div>
           <div className="text-[12px] text-primary font-semibold mt-0.5">
@@ -70,6 +77,23 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
         </div>
       </div>
+
+      {loggedInUser?.voter_id === 'GUEST' && onLogout && (
+        <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 flex items-center justify-between gap-2">
+          <div className="text-[12px] text-amber-900">
+            {lang === 'mr'
+              ? 'तुम्ही अतिथी मोडमध्ये आहात. वैयक्तिक मतदार खात्यासाठी लॉगिन किंवा नोंदणी करा.'
+              : 'You are browsing in Guest Mode. Sign in or register for voter verification.'}
+          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="px-3 py-1.5 rounded-md bg-amber-600 text-white text-[12px] font-bold whitespace-nowrap"
+          >
+            {lang === 'mr' ? 'लॉगिन / नोंदणी' : 'Login / Register'}
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3">
         <div className="bg-surface-container border border-outline rounded-lg p-3 text-center">

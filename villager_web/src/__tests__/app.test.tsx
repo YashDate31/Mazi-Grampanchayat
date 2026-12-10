@@ -14,6 +14,18 @@ describe('Mazi Grampanchayat Villager Mobile Web App', () => {
     fireEvent.click(screen.getByLabelText('भाषा बदला / Switch Language'));
     expect(screen.getByText('Mazi Grampanchayat')).toBeInTheDocument();
 
+    // Test Continue as Guest (Under-18 / Residents without Voter ID)
+    fireEvent.click(screen.getByText('Continue as Guest'));
+    await waitFor(() => {
+      expect(screen.getByText('File Complaint')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByLabelText('Profile'));
+    expect(screen.getByText('Guest Access')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Login / Register'));
+    await waitFor(() => {
+      expect(screen.getByText('Register')).toBeInTheDocument();
+    });
+
     // Test Citizen Registration without optional photo -> Pending Admin Verification
     fireEvent.click(screen.getByText('Register'));
     fireEvent.change(screen.getByPlaceholderText(/Ramesh Patil/i), { target: { value: 'Kiran Pawar' } });

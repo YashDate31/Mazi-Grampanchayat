@@ -50,6 +50,12 @@ class VoiceTriageIn(BaseModel):
     text: str
 
 
+class WebChatIn(BaseModel):
+    query: str
+    lang: str = "mr"
+    history: list[dict[str, str]] = []
+
+
 class WebCertIn(BaseModel):
     applicant_name: str
     applicant_phone: str
@@ -162,6 +168,14 @@ def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) ->
             **res.model_dump(),
             "detected_ward": int(ward_match.group(1)) if ward_match else 3,
         }
+
+    @app.post("/api/ai/chat")
+    def villager_chat(payload: WebChatIn) -> dict[str, Any]:
+        if hasattr(ai, "chat_villager"):
+            ans = ai.chat_villager(payload.query, lang=payload.lang, history=payload.history)  # type: ignore[attr-defined]
+        else:
+            ans = ai.ask_copilot(payload.query, lang=payload.lang).answer_text
+        return {"reply": ans, "provider": ai.provider_name}
 
     @app.post("/api/complaints")
     def create_complaint(payload: WebComplaintIn) -> dict[str, Any]:
@@ -276,7 +290,11 @@ def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) ->
     return app
 
 
-def start_local_bridge_thread(db: SQLiteManager, port: int = 8787) -> threading.Thread | None:
+def start_local_bridge_thread(
+    db: SQLiteManager,
+    port: int = 8787,
+    ai_service: AIService | None = None,
+) -> threading.Thread | None:
     """Start Uvicorn in a daemon thread; silently skips if port is already bound."""
     import socket
 
@@ -286,7 +304,7 @@ def start_local_bridge_thread(db: SQLiteManager, port: int = 8787) -> threading.
 
     import uvicorn
 
-    bridge_app = create_bridge_app(db)
+    bridge_app = create_bridge_app(db, ai_service=ai_service)
     config = uvicorn.Config(bridge_app, host="127.0.0.1", port=port, log_level="warning")
     server = uvicorn.Server(config)
 

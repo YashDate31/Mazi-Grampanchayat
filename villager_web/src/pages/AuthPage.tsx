@@ -10,6 +10,14 @@ import type { CitizenAccount } from '../types/database';
 
 interface AuthPageProps {
   villageName: string;
+  talukaDistrict?: string;
+  helplinePhone?: string;
+  stats?: {
+    schemesCount: number;
+    worksCount: number;
+    noticesCount: number;
+    emergencyCount: number;
+  };
   onAuthenticated: (user: CitizenAccount) => void;
 }
 
@@ -40,13 +48,21 @@ async function compressPhoto(file: File): Promise<string> {
   });
 }
 
-export const AuthPage: React.FC<AuthPageProps> = ({ villageName, onAuthenticated }) => {
+export const AuthPage: React.FC<AuthPageProps> = ({
+  villageName,
+  talukaDistrict,
+  helplinePhone = '+91 2133 224100',
+  stats = { schemesCount: 6, worksCount: 6, noticesCount: 4, emergencyCount: 5 },
+  onAuthenticated,
+}) => {
   const { lang, setLang, t } = useLanguage();
   const [mode, setMode] = useState<'login' | 'register'>('login');
 
   // Login fields
   const [identifier, setIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [guestWard, setGuestWard] = useState(1);
 
   // Registration fields (Name, Password, Voter ID, Optional Photo + Ward/Phone)
   const [fullName, setFullName] = useState('');
@@ -63,11 +79,25 @@ export const AuthPage: React.FC<AuthPageProps> = ({ villageName, onAuthenticated
   const acceptAndEnter = (user: CitizenAccount) => {
     saveCitizenProfile({
       full_name: user.full_name,
-      phone: user.phone || '+91 9876543210',
+      phone: user.phone || (user.voter_id === 'GUEST' ? 'Guest' : '+91 9876543210'),
       ward: user.ward || 1,
-      sms_alerts_enabled: true,
+      sms_alerts_enabled: user.voter_id !== 'GUEST',
     });
     onAuthenticated(user);
+  };
+
+  const enterAsGuest = () => {
+    const guestUser: CitizenAccount = {
+      id: 'guest-user',
+      full_name: lang === 'mr' ? 'अतिथी ग्रामस्थ (Guest)' : 'Guest Villager',
+      voter_id: 'GUEST',
+      phone: '',
+      ward: guestWard,
+      photo_data_url: '',
+      approval_status: 'Approved',
+      rejection_reason: '',
+    };
+    acceptAndEnter(guestUser);
   };
 
   // Live poll while waiting for Admin approval
@@ -136,33 +166,78 @@ export const AuthPage: React.FC<AuthPageProps> = ({ villageName, onAuthenticated
     }
   };
 
+  const featureHighlights =
+    lang === 'mr'
+      ? [
+          { icon: 'description', title: 'डिजिटल दाखले', sub: 'जन्म, रहिवासी, ८अ घरपट्टी', bg: 'bg-emerald-50 text-emerald-800' },
+          { icon: 'smart_toy', title: 'ग्राम मित्र AI', sub: '२४x७ मराठी सहाय्यक (Groq)', bg: 'bg-sky-50 text-sky-800' },
+          { icon: 'construction', title: 'कामे व निधी', sub: 'पारदर्शक गाव विकास', bg: 'bg-amber-50 text-amber-800' },
+          { icon: 'emergency', title: 'तातडीची मदत', sub: 'रुग्णालय, पोलीस, १०८', bg: 'bg-rose-50 text-rose-800' },
+        ]
+      : [
+          { icon: 'description', title: 'Digital Certificates', sub: 'Birth, Residence & 8A Tax', bg: 'bg-emerald-50 text-emerald-800' },
+          { icon: 'smart_toy', title: 'Gram Mitra AI', sub: '24x7 Smart Helpdesk (Groq)', bg: 'bg-sky-50 text-sky-800' },
+          { icon: 'construction', title: 'Funds & Works', sub: 'Live village budget & progress', bg: 'bg-amber-50 text-amber-800' },
+          { icon: 'emergency', title: '24x7 Emergency', sub: 'Doctors, Police & Ambulance', bg: 'bg-rose-50 text-rose-800' },
+        ];
+
   return (
     <div className="min-h-screen bg-surface flex justify-center">
       <div className="min-h-screen w-full max-w-[430px] bg-surface flex flex-col shadow-sm">
-        {/* Header */}
-        <header className="bg-primary-container border-b border-outline px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-lg bg-primary text-on-primary flex items-center justify-center">
-              <span className="material-symbols-outlined text-[22px]">account_balance</span>
+        {/* Top Civic Hero Banner */}
+        <header
+          style={{ background: 'linear-gradient(135deg, #065F46 0%, #0F766E 65%, #115E59 100%)' }}
+          className="text-white px-4 pt-4 pb-5 shadow-sm"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 text-amber-300 flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[24px]">account_balance</span>
+              </div>
+              <div>
+                <div className="text-[17px] font-bold leading-tight">{t('brandTitle')}</div>
+                <div className="text-[12px] text-emerald-100">
+                  {villageName}
+                  {talukaDistrict ? ` • ${talukaDistrict}` : ''}
+                </div>
+              </div>
             </div>
-            <div>
-              <div className="text-[16px] font-bold text-on-surface leading-tight">{t('brandTitle')}</div>
-              <div className="text-[12px] text-on-surface-variant">{villageName}</div>
+            <button
+              type="button"
+              onClick={() => setLang(lang === 'mr' ? 'en' : 'mr')}
+              aria-label="भाषा बदला / Switch Language"
+              className="inline-flex items-center gap-1 min-h-8 px-2.5 rounded-full bg-white text-emerald-900 text-[12px] font-bold shadow-xs"
+            >
+              {lang === 'mr' ? 'मराठी | EN' : 'EN | मराठी'}
+            </button>
+          </div>
+
+          <div className="mt-3.5 bg-white/10 border border-white/15 rounded-xl p-3 space-y-2">
+            <div className="text-[13px] font-semibold text-white">
+              {lang === 'mr'
+                ? 'आपल्या गावाची डिजिटल ग्रामपंचायत — पारदर्शक, वेगवान आणि २४ तास सेवा.'
+                : 'Digital Citizen Portal — Fast certificates, grievances, live works & 24x7 AI support.'}
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              <div className="bg-black/15 rounded-lg py-1.5 px-1">
+                <div className="text-[14px] font-metric font-bold text-amber-300">{stats.schemesCount}+</div>
+                <div className="text-[10.5px] text-emerald-100">{lang === 'mr' ? 'योजना' : 'Schemes'}</div>
+              </div>
+              <div className="bg-black/15 rounded-lg py-1.5 px-1">
+                <div className="text-[14px] font-metric font-bold text-emerald-200">{stats.worksCount}</div>
+                <div className="text-[10.5px] text-emerald-100">{lang === 'mr' ? 'विकासकामे' : 'Works'}</div>
+              </div>
+              <div className="bg-black/15 rounded-lg py-1.5 px-1">
+                <div className="text-[14px] font-metric font-bold text-white">{stats.emergencyCount}+</div>
+                <div className="text-[10.5px] text-emerald-100">{lang === 'mr' ? 'आपत्कालीन सेवा' : 'Emergency'}</div>
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'mr' ? 'en' : 'mr')}
-            aria-label="भाषा बदला / Switch Language"
-            className="inline-flex items-center gap-1 min-h-8 px-2.5 rounded-full bg-surface-container border border-outline text-[12px] font-bold text-primary"
-          >
-            {lang === 'mr' ? 'मराठी | EN' : 'EN | मराठी'}
-          </button>
         </header>
 
-        <div className="p-4 flex-1 flex flex-col gap-4">
+        <div className="p-4 flex-1 flex flex-col gap-3.5 -mt-2 bg-surface rounded-t-2xl">
           {pendingUser ? (
-            <div className="bg-surface-container border border-outline rounded-xl p-5 space-y-3 text-center mt-4">
+            <div className="bg-surface-container border border-outline rounded-xl p-5 space-y-3 text-center mt-2 shadow-xs">
               <div
                 className={`w-14 h-14 mx-auto rounded-full flex items-center justify-center text-[28px] ${
                   pendingUser.approval_status === 'Rejected' ? 'bg-tile-rose text-error' : 'bg-warning-container text-warning'
@@ -215,9 +290,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({ villageName, onAuthenticated
             </div>
           ) : (
             <>
-              <div className="space-y-1 pt-1">
-                <h1 className="text-[22px] font-bold text-on-surface">{t('greeting')}</h1>
-                <p className="text-[13px] text-on-surface-variant">{t('authSubtitle')}</p>
+              <div className="space-y-0.5 pt-1">
+                <h1 className="text-[20px] font-bold text-on-surface">{t('greeting')}</h1>
+                <p className="text-[12.5px] text-on-surface-variant">{t('authSubtitle')}</p>
               </div>
 
               {/* Tabs */}
@@ -249,26 +324,46 @@ export const AuthPage: React.FC<AuthPageProps> = ({ villageName, onAuthenticated
               </div>
 
               {mode === 'login' ? (
-                <form onSubmit={(e) => void handleLogin(e)} className="bg-surface-container border border-outline rounded-xl p-4 space-y-3">
+                <form onSubmit={(e) => void handleLogin(e)} className="bg-surface-container border border-outline rounded-xl p-4 space-y-3 shadow-xs">
                   <div>
                     <label className="block text-[12px] font-semibold text-on-surface mb-1">{t('identifierLabel')}</label>
-                    <input
-                      type="text"
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="MH20260001"
-                      className="w-full rounded-lg border-outline text-[14px]"
-                    />
+                    <div className="relative flex items-center">
+                      <span className="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3 pointer-events-none">
+                        badge
+                      </span>
+                      <input
+                        type="text"
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        placeholder="MH20260001"
+                        className="w-full rounded-lg border-outline pl-9 pr-3 py-2 text-[14px]"
+                      />
+                    </div>
                   </div>
                   <div>
                     <label className="block text-[12px] font-semibold text-on-surface mb-1">{t('passwordLabel')}</label>
-                    <input
-                      type="password"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="••••"
-                      className="w-full rounded-lg border-outline text-[14px]"
-                    />
+                    <div className="relative flex items-center">
+                      <span className="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3 pointer-events-none">
+                        lock
+                      </span>
+                      <input
+                        type={showPass ? 'text' : 'password'}
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="••••"
+                        className="w-full rounded-lg border-outline pl-9 pr-10 py-2 text-[14px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPass((v) => !v)}
+                        aria-label="Toggle password"
+                        className="absolute right-2.5 text-on-surface-variant"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">
+                          {showPass ? 'visibility_off' : 'visibility'}
+                        </span>
+                      </button>
+                    </div>
                   </div>
 
                   {error && (
@@ -293,7 +388,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ villageName, onAuthenticated
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full py-2.5 rounded-lg bg-primary text-on-primary text-[14px] font-bold disabled:opacity-50"
+                    className="w-full py-2.5 rounded-lg bg-primary text-on-primary text-[14px] font-bold disabled:opacity-50 shadow-xs"
                   >
                     {busy ? '...' : t('loginBtn')}
                   </button>
@@ -312,7 +407,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ villageName, onAuthenticated
                   </button>
                 </form>
               ) : (
-                <form onSubmit={(e) => void handleRegister(e)} className="bg-surface-container border border-outline rounded-xl p-4 space-y-3">
+                <form onSubmit={(e) => void handleRegister(e)} className="bg-surface-container border border-outline rounded-xl p-4 space-y-3 shadow-xs">
                   <div>
                     <label className="block text-[12px] font-semibold text-on-surface mb-1">{t('fullNameLabel')}</label>
                     <input
@@ -413,6 +508,89 @@ export const AuthPage: React.FC<AuthPageProps> = ({ villageName, onAuthenticated
                   </button>
                 </form>
               )}
+
+              {/* Continue as Guest (for Under-18 Citizens, Students & Visitors without Voter ID) */}
+              <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-3.5 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]">person_play</span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] font-bold text-slate-900">
+                      {lang === 'mr' ? 'मतदार ओळखपत्र नाही / १८ वर्षांखालील?' : 'No Voter ID / Under 18 Resident?'}
+                    </div>
+                    <div className="text-[11.5px] text-slate-600 leading-snug">
+                      {lang === 'mr'
+                        ? 'विद्यार्थी, नवीन रहिवासी व इतर ग्रामस्थ थेट अतिथी (Guest) म्हणून पोर्टल वापरू शकतात.'
+                        : 'Students, under-18 youth & villagers without a Voter ID can browse notices, schemes, works & AI help immediately.'}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Guest Ward"
+                    value={guestWard}
+                    onChange={(e) => setGuestWard(Number(e.target.value))}
+                    className="rounded-lg border-amber-300 bg-white text-[12.5px] py-2 px-2.5 font-semibold text-slate-700"
+                  >
+                    {[1, 2, 3, 4, 5, 6].map((w) => (
+                      <option key={w} value={w}>
+                        {lang === 'mr' ? `वॉर्ड ${w}` : `Ward ${w}`}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={enterAsGuest}
+                    className="flex-1 py-2.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[13.5px] font-bold flex items-center justify-center gap-1.5 shadow-xs"
+                  >
+                    <span>{lang === 'mr' ? 'अतिथी म्हणून पुढे जा' : 'Continue as Guest'}</span>
+                    <span className="material-symbols-outlined text-[17px]">arrow_forward</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Portal Services Highlights */}
+              <div className="space-y-2 pt-1">
+                <div className="text-[12px] font-bold uppercase tracking-wide text-on-surface-variant">
+                  {lang === 'mr' ? 'पोर्टलवरील प्रमुख डिजिटल सेवा' : 'Services Inside Your Gram Portal'}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {featureHighlights.map((item) => (
+                    <div
+                      key={item.title}
+                      className="bg-surface-container border border-outline rounded-xl p-2.5 flex items-start gap-2"
+                    >
+                      <span className={`w-8 h-8 rounded-lg ${item.bg} flex items-center justify-center shrink-0`}>
+                        <span className="material-symbols-outlined text-[18px]">{item.icon}</span>
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-bold text-on-surface leading-tight">{item.title}</div>
+                        <div className="text-[11px] text-on-surface-variant leading-tight mt-0.5">{item.sub}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Quick Emergency & Helpline Footer */}
+              <div className="mt-auto bg-surface-container border border-outline rounded-xl p-3 flex items-center justify-between gap-2 text-[11.5px]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="material-symbols-outlined text-primary text-[18px]">support_agent</span>
+                  <div className="truncate">
+                    <span className="font-semibold text-on-surface">
+                      {lang === 'mr' ? 'ग्रामपंचायत हेल्पलाईन:' : 'Helpline:'}
+                    </span>{' '}
+                    <span className="font-metric text-primary font-bold">{helplinePhone}</span>
+                  </div>
+                </div>
+                <a
+                  href="tel:108"
+                  className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold whitespace-nowrap"
+                >
+                  🚑 108 SOS
+                </a>
+              </div>
             </>
           )}
         </div>

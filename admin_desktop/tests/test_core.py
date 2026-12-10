@@ -189,8 +189,10 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
     from app.services.local_bridge import create_bridge_app
 
-    client = TestClient(create_bridge_app(db))
+    client = TestClient(create_bridge_app(db, ai_service=ai))
     assert client.get("/api/health").json()["ok"] is True
+    chat_res = client.post("/api/ai/chat", json={"query": "Which ward has most complaints?", "lang": "en"})
+    assert chat_res.status_code == 200 and chat_res.json()["reply"]
     snap_res = client.get("/api/snapshot").json()
     assert len(snap_res["complaints"]) >= 7
     assert len(snap_res["works"]) >= 6

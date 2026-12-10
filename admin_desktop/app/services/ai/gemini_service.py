@@ -1,9 +1,11 @@
-"""Google Gemini Free Tier AIService with automatic ₹0 Mock fallback."""
+"""Hybrid AI Engine: Groq LLM (Dual-Key Failover) -> Google Gemini -> ₹0 Offline Mock Fallback."""
 
 from __future__ import annotations
 
 import json
 import math
+import re
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -24,8 +26,23 @@ from app.services.ai.mock_ai_service import MockAIService
 from app.services.ai.prompts import MONTHLY_BRIEF_PROMPT, NOTICE_DRAFTER_PROMPT, TRIAGE_SYSTEM_PROMPT
 
 
+GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+
+def _extract_json_block(raw: str) -> str:
+    txt = raw.strip()
+    m = re.search(r"```(?:json)?\s*([\s\S]*?)```", txt, flags=re.IGNORECASE)
+    if m:
+        return m.group(1).strip()
+    start = txt.find("{")
+    end = txt.rfind("}")
+    if start != -1 and end > start:
+        return txt[start : end + 1]
+    return txt
+
+
 class GeminiAIService(AIService):
-    """Uses google-genai Free Tier; silently falls back to MockAIService if offline/quota-hit."""
+    """Uses Groq OpenAI-compatible LLM (Key1 + Key2 failover) or Gemini, with offline Mock fallback."""
 
     def __init__(
         self,
@@ -50,32 +67,151 @@ class GeminiAIService(AIService):
 
     @property
     def provider_name(self) -> str:
-        return f"Gemini ({self.settings.gemini_model})" if self._client else self.fallback.provider_name
+        if self.settings.has_groq:
+            return f"Groq ({self.settings.groq_model}) ⚡"
+        if self._client:
+            return f"Gemini ({self.settings.gemini_model})"
+        return self.fallback.provider_name
 
+    # ------------------------------------------------------------------
+    # Groq Chat Completions (Key 1 -> Key 2 automatic failover)
+    # ------------------------------------------------------------------
+    def _groq_keys(self) -> list[str]:
+        keys: list[str] = []
+        for k in (self.settings.groq_api_key, self.settings.groq_backup_api_key):
+            clean = str(k or "").strip()
+            if clean and clean not in keys:
+                keys.append(clean)
+        return keys
+
+    def _call_groq(
+        self,
+        messages: list[dict[str, str]],
+        max_tokens: int = 1000,
+        json_mode: bool = False,
+    ) -> str | None:
+        keys = self._groq_keys()
+        if not keys:
+            return None
+
+        models = [self.settings.groq_model or "openai/gpt-oss-120b"]
+        if models[0] != "openai/gpt-oss-20b":
+            models.append("openai/gpt-oss-20b")
+
+        for key in keys:
+            for model_id in models:
+                payload: dict[str, Any] = {
+                    "model": model_id,
+                    "messages": messages,
+                    "max_completion_tokens": max_tokens,
+                    "temperature": 0.25,
+                }
+                if "gpt-oss" in model_id:
+                    payload["reasoning_effort"] = "low"
+                if json_mode:
+                    payload["response_format"] = {"type": "json_object"}
+                req = urllib.request.Request(
+                    GROQ_CHAT_URL,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {key}",
+                        "User-Agent": "MaziGrampanchayat/2.0",
+                    },
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=22) as resp:
+                        body = json.loads(resp.read().decode("utf-8"))
+                    content = (
+                        body.get("choices", [{}])[0]
+                        .get("message", {})
+                        .get("content", "")
+                        .strip()
+                    )
+                    if content:
+                        return content
+                except Exception:
+                    continue
+        return None
+
+    def _live_admin_context(self) -> dict[str, Any]:
+        snap = self.analytics_repo.dashboard_snapshot()
+        db = self.analytics_repo.db
+        pending_certs = db.query_all(
+            "SELECT application_no, applicant_name, certificate_type, ward, status FROM certificate_applications ORDER BY applied_at DESC LIMIT 8"
+        )
+        sign_reqs = db.query_all(
+            "SELECT request_no, citizen_name, document_title, signatory_role, status FROM document_sign_requests ORDER BY created_at DESC LIMIT 6"
+        )
+        emg = db.query_all("SELECT name_en, category, contact_number FROM emergency_services WHERE is_active = 1")
+        return {
+            "counts": {
+                "complaints": snap["complaints"],
+                "certificates": snap["certificates"],
+                "works": {k: v for k, v in snap["works"].items() if k != "items"},
+                "schemes_active": snap["schemes"]["Active"],
+                "finance": snap["finance"],
+                "upcoming_meetings": snap["meetings_upcoming"],
+            },
+            "overdue_complaints": self.analytics_repo.get_overdue_complaints()[:10],
+            "ward_complaint_stats": self.analytics_repo.get_complaint_stats_by_ward()[:20],
+            "recent_complaints": snap["recent_complaints"],
+            "works": self.analytics_repo.get_delayed_or_costly_works()[:10],
+            "finance_summary": self.analytics_repo.get_financial_summary(),
+            "recent_certificates": pending_certs,
+            "recent_esign_requests": sign_reqs,
+            "emergency_services": emg,
+        }
+
+    # ------------------------------------------------------------------
+    # AIService Methods
+    # ------------------------------------------------------------------
     def triage_complaint(self, text: str, image_path: str | None = None) -> ComplaintTriageResult:
-        if not self._client:
-            return self.fallback.triage_complaint(text, image_path)
-        try:
-            from google.genai import types
-
-            contents: list[Any] = [f"Complaint text:\n{text}"]
-            if image_path and Path(image_path).exists():
-                img_bytes = Path(image_path).read_bytes()
-                mime = "image/png" if image_path.lower().endswith(".png") else "image/jpeg"
-                contents.append(types.Part.from_bytes(data=img_bytes, mime_type=mime))
-
-            resp = self._client.models.generate_content(
-                model=self.settings.gemini_model,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=TRIAGE_SYSTEM_PROMPT,
-                    response_mime_type="application/json",
-                    response_schema=ComplaintTriageResult,
-                ),
+        if self.settings.has_groq:
+            prompt = (
+                f"{TRIAGE_SYSTEM_PROMPT}\n\n"
+                "Return ONLY valid JSON with exact keys: "
+                "category (one of Road, Water Supply, Street Light, Sanitation, Drainage, Environment, Animal Control, Other), "
+                "assigned_department, priority (Low|Medium|High|Urgent), suggested_sla_days (int 1..30), "
+                "english_summary, marathi_summary, ai_reasoning."
             )
-            return ComplaintTriageResult.model_validate_json(resp.text)
-        except Exception:
-            return self.fallback.triage_complaint(text, image_path)
+            raw = self._call_groq(
+                [
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": f"Complaint text:\n{text}"},
+                ],
+                max_tokens=500,
+                json_mode=True,
+            )
+            if raw:
+                try:
+                    return ComplaintTriageResult.model_validate_json(_extract_json_block(raw))
+                except Exception:
+                    pass
+
+        if self._client:
+            try:
+                from google.genai import types
+
+                contents: list[Any] = [f"Complaint text:\n{text}"]
+                if image_path and Path(image_path).exists():
+                    img_bytes = Path(image_path).read_bytes()
+                    mime = "image/png" if image_path.lower().endswith(".png") else "image/jpeg"
+                    contents.append(types.Part.from_bytes(data=img_bytes, mime_type=mime))
+
+                resp = self._client.models.generate_content(
+                    model=self.settings.gemini_model,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=TRIAGE_SYSTEM_PROMPT,
+                        response_mime_type="application/json",
+                        response_schema=ComplaintTriageResult,
+                    ),
+                )
+                return ComplaintTriageResult.model_validate_json(resp.text)
+            except Exception:
+                pass
+        return self.fallback.triage_complaint(text, image_path)
 
     def compute_embedding(self, text: str) -> list[float] | None:
         if not self._client:
@@ -134,72 +270,175 @@ class GeminiAIService(AIService):
         return self.fallback.detect_duplicates(description, ward)
 
     def draft_marathi_notice(self, rough_note: str, category: str = "General") -> NoticeDraftResult:
-        if not self._client:
-            return self.fallback.draft_marathi_notice(rough_note, category)
-        try:
-            from google.genai import types
-
-            resp = self._client.models.generate_content(
-                model=self.settings.gemini_model,
-                contents=f"Category: {category}\nRough admin note: {rough_note}",
-                config=types.GenerateContentConfig(
-                    system_instruction=NOTICE_DRAFTER_PROMPT,
-                    response_mime_type="application/json",
-                    response_schema=NoticeDraftResult,
-                ),
+        if self.settings.has_groq:
+            prompt = (
+                f"{NOTICE_DRAFTER_PROMPT}\n\n"
+                "Return ONLY valid JSON with exact keys: title_en, title_mr, body_en, body_mr, "
+                "sms_text_mr (<=155 chars), sms_text_en (<=155 chars)."
             )
-            return NoticeDraftResult.model_validate_json(resp.text)
-        except Exception:
-            return self.fallback.draft_marathi_notice(rough_note, category)
+            raw = self._call_groq(
+                [
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": f"Category: {category}\nRough admin note: {rough_note}"},
+                ],
+                max_tokens=700,
+                json_mode=True,
+            )
+            if raw:
+                try:
+                    data = json.loads(_extract_json_block(raw))
+                    data["sms_text_mr"] = str(data.get("sms_text_mr") or "")[:160]
+                    data["sms_text_en"] = str(data.get("sms_text_en") or "")[:160]
+                    return NoticeDraftResult.model_validate(data)
+                except Exception:
+                    pass
+
+        if self._client:
+            try:
+                from google.genai import types
+
+                resp = self._client.models.generate_content(
+                    model=self.settings.gemini_model,
+                    contents=f"Category: {category}\nRough admin note: {rough_note}",
+                    config=types.GenerateContentConfig(
+                        system_instruction=NOTICE_DRAFTER_PROMPT,
+                        response_mime_type="application/json",
+                        response_schema=NoticeDraftResult,
+                    ),
+                )
+                return NoticeDraftResult.model_validate_json(resp.text)
+            except Exception:
+                pass
+        return self.fallback.draft_marathi_notice(rough_note, category)
 
     def generate_monthly_brief(self, stats_snapshot: dict[str, Any]) -> MonthlyBriefResult:
-        if not self._client:
-            return self.fallback.generate_monthly_brief(stats_snapshot)
-        try:
-            from google.genai import types
-
-            compact = json.dumps(stats_snapshot, default=str, ensure_ascii=False)
-            resp = self._client.models.generate_content(
-                model=self.settings.gemini_model,
-                contents=f"Live Panchayat Data Snapshot:\n{compact}",
-                config=types.GenerateContentConfig(
-                    system_instruction=MONTHLY_BRIEF_PROMPT,
-                    response_mime_type="application/json",
-                    response_schema=MonthlyBriefResult,
-                ),
+        if self.settings.has_groq:
+            compact = json.dumps(stats_snapshot, default=str, ensure_ascii=False)[:6000]
+            prompt = (
+                f"{MONTHLY_BRIEF_PROMPT}\n\n"
+                "Return ONLY valid JSON with exact keys: period_label, executive_summary_en, executive_summary_mr, "
+                "key_highlights (array of strings), overdue_attention_items (array of strings), recommendations_mr (array of strings)."
             )
-            return MonthlyBriefResult.model_validate_json(resp.text)
-        except Exception:
-            return self.fallback.generate_monthly_brief(stats_snapshot)
+            raw = self._call_groq(
+                [
+                    {"role": "system", "content": prompt},
+                    {"role": "user", "content": f"Live Panchayat Data Snapshot:\n{compact}"},
+                ],
+                max_tokens=1100,
+                json_mode=True,
+            )
+            if raw:
+                try:
+                    return MonthlyBriefResult.model_validate_json(_extract_json_block(raw))
+                except Exception:
+                    pass
+
+        if self._client:
+            try:
+                from google.genai import types
+
+                compact = json.dumps(stats_snapshot, default=str, ensure_ascii=False)
+                resp = self._client.models.generate_content(
+                    model=self.settings.gemini_model,
+                    contents=f"Live Panchayat Data Snapshot:\n{compact}",
+                    config=types.GenerateContentConfig(
+                        system_instruction=MONTHLY_BRIEF_PROMPT,
+                        response_mime_type="application/json",
+                        response_schema=MonthlyBriefResult,
+                    ),
+                )
+                return MonthlyBriefResult.model_validate_json(resp.text)
+            except Exception:
+                pass
+        return self.fallback.generate_monthly_brief(stats_snapshot)
 
     def ask_copilot(self, query: str, lang: str = "en") -> CopilotResponse:
-        if not self._client:
-            return self.fallback.ask_copilot(query, lang)
-        try:
-            from google.genai import types
+        context = self._live_admin_context()
+        lang_hint = "Marathi (Devanagari script)" if lang == "mr" else "clear concise English"
 
-            # Ground Gemini with live read-only DB context
-            context = {
-                "overdue_complaints": self.analytics_repo.get_overdue_complaints(),
-                "ward_complaint_stats": self.analytics_repo.get_complaint_stats_by_ward(),
-                "works": self.analytics_repo.get_delayed_or_costly_works(),
-                "finance": self.analytics_repo.get_financial_summary(),
-            }
-            lang_hint = "Marathi (Devanagari)" if lang == "mr" else "English"
-            resp = self._client.models.generate_content(
-                model=self.settings.gemini_model,
-                contents=(
-                    f"Answer the official's question in {lang_hint} concisely using ONLY this live Panchayat DB snapshot:\n"
-                    f"{json.dumps(context, default=str, ensure_ascii=False)}\n\nQuestion: {query}"
-                ),
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=CopilotResponse,
-                ),
+        if self.settings.has_groq:
+            raw = self._call_groq(
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are the Mazi Grampanchayat Admin AI Copilot assisting the Sarpanch and Gram Sevak. "
+                            f"Answer accurately in {lang_hint} (match user's language if they write in Marathi/Hinglish/English) "
+                            "grounded in this live Grampanchayat database context. Keep answers clear, bulleted, and actionable."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": f"Live Panchayat DB Snapshot:\n{json.dumps(context, default=str, ensure_ascii=False)}\n\nQuestion: {query}",
+                    },
+                ],
+                max_tokens=850,
+                json_mode=False,
             )
-            return CopilotResponse.model_validate_json(resp.text)
-        except Exception:
-            return self.fallback.ask_copilot(query, lang)
+            if raw:
+                return CopilotResponse(
+                    answer_text=raw,
+                    tools_used=[f"Groq {self.settings.groq_model}", "Live SQLite DB"],
+                    suggested_followups=[],
+                )
+
+        if self._client:
+            try:
+                from google.genai import types
+
+                resp = self._client.models.generate_content(
+                    model=self.settings.gemini_model,
+                    contents=(
+                        f"Answer the official's question in {lang_hint} concisely using ONLY this live Panchayat DB snapshot:\n"
+                        f"{json.dumps(context, default=str, ensure_ascii=False)}\n\nQuestion: {query}"
+                    ),
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=CopilotResponse,
+                    ),
+                )
+                return CopilotResponse.model_validate_json(resp.text)
+            except Exception:
+                pass
+        return self.fallback.ask_copilot(query, lang)
+
+    def chat_villager(self, query: str, lang: str = "mr", history: list[dict[str, str]] | None = None) -> str:
+        """Dedicated bilingual Groq response for Villager Web Portal (Gram Mitra AI)."""
+        if self.settings.has_groq:
+            context = self._live_admin_context()
+            db = self.analytics_repo.db
+            context["schemes"] = db.query_all(
+                "SELECT name_en, name_mr, category, benefit_amount_text, eligibility_mr FROM schemes WHERE is_active = 1 LIMIT 10"
+            )
+            context["notices"] = db.query_all(
+                "SELECT title_en, title_mr, body_mr, target_audience FROM notices WHERE status = 'Sent' ORDER BY created_at DESC LIMIT 6"
+            )
+            context["utilities"] = db.query_all("SELECT label_en, label_mr, status, detail_mr FROM utility_status")
+            context["gram_sabha"] = db.query_all("SELECT title_en, title_mr, meeting_date, venue FROM gram_sabha_meetings LIMIT 5")
+
+            lang_pref = "polite Marathi (Devanagari)" if lang == "mr" else "clear helpful English"
+            msgs: list[dict[str, str]] = [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are 'Gram Mitra AI' (ग्राम मित्र), the friendly 24x7 Grampanchayat citizen assistant. "
+                        f"Default language: {lang_pref} (if user writes in English, reply in English; if Marathi or Hinglish, reply in Marathi). "
+                        "Use the live village database below to answer questions about complaint tickets, certificates/Dakhle, government schemes, "
+                        "emergency numbers, village budget/works, notices, water/power status, and Gram Sabha.\n\n"
+                        f"LIVE VILLAGE DATA:\n{json.dumps(context, default=str, ensure_ascii=False)}"
+                    ),
+                }
+            ]
+            for h in (history or [])[-6:]:
+                role = "assistant" if h.get("role") == "bot" else "user"
+                if h.get("text"):
+                    msgs.append({"role": role, "content": h["text"]})
+            msgs.append({"role": "user", "content": query})
+
+            raw = self._call_groq(msgs, max_tokens=750, json_mode=False)
+            if raw:
+                return raw
+        return self.fallback.ask_copilot(query, lang).answer_text
 
     @staticmethod
     def _cosine(a: list[float], b: list[float]) -> float:

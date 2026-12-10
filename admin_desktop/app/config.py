@@ -36,6 +36,10 @@ class AppSettings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     gemini_embedding_model: str = "text-embedding-004"
 
+    groq_api_key: str = ""
+    groq_backup_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
+
     sms_adapter: str = "mock"  # mock | android_gateway | msg91 | fast2sms
     android_sms_gateway_url: str = "http://192.168.1.50:8082/"
     android_sms_gateway_token: str = ""
@@ -49,6 +53,10 @@ class AppSettings(BaseSettings):
     @property
     def has_supabase(self) -> bool:
         return bool(self.supabase_url.strip() and self.supabase_anon_key.strip())
+
+    @property
+    def has_groq(self) -> bool:
+        return bool(self.groq_api_key.strip() or self.groq_backup_api_key.strip())
 
     @property
     def has_gemini(self) -> bool:

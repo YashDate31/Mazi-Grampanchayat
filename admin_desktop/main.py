@@ -38,11 +38,17 @@ def main() -> int:
     # Initialize local SQLite mirror & seed realistic Awasari Khurd demo data
     db = SQLiteManager(settings.local_db_path)
     seed_if_empty(db)
-    start_local_bridge_thread(db, port=8787)
 
     cloud = SupabaseGateway(settings)
     sync_engine = SyncEngine(db, cloud)
     translator = Translator(settings.default_language)
+    complaint_repo = ComplaintRepository(db)
+    analytics_repo = AnalyticsRepository(db)
+    scaffold_repo = ScaffoldRepositories(db)
+    scaffold_repo.load_sms_settings(settings)
+
+    ai_service = GeminiAIService(settings, complaint_repo, analytics_repo, cloud)
+    start_local_bridge_thread(db, port=8787, ai_service=ai_service)
 
     auth_service = AuthService(cloud)
     login = LoginDialog(auth_service)
@@ -50,12 +56,6 @@ def main() -> int:
         db.close()
         return 0
 
-    complaint_repo = ComplaintRepository(db)
-    analytics_repo = AnalyticsRepository(db)
-    scaffold_repo = ScaffoldRepositories(db)
-    scaffold_repo.load_sms_settings(settings)
-
-    ai_service = GeminiAIService(settings, complaint_repo, analytics_repo, cloud)
     sms_service = SMSService(settings, scaffold_repo)
     pdf_service = PDFReportService()
 

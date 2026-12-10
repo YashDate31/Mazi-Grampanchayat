@@ -125,9 +125,21 @@ const VillagerAppInner: React.FC = () => {
   const villageName = lang === 'mr' ? snapshot.village.village_name_mr : snapshot.village.village_name_en;
 
   if (!authUser) {
+    const talDist =
+      lang === 'mr'
+        ? `ता. ${snapshot.village.taluka_mr}, जि. ${snapshot.village.district_mr}`
+        : `Tal. ${snapshot.village.taluka_en}, Dist. ${snapshot.village.district_en}`;
     return (
       <AuthPage
         villageName={villageName}
+        talukaDistrict={talDist}
+        helplinePhone={snapshot.village.helpline_phone}
+        stats={{
+          schemesCount: snapshot.schemes.length,
+          worksCount: snapshot.works.length,
+          noticesCount: snapshot.notices.length,
+          emergencyCount: (snapshot.emergency_services || []).length,
+        }}
         onAuthenticated={(user) => {
           setAuthUser(user);
           if (!initialWorkMatch) setRoute('home');

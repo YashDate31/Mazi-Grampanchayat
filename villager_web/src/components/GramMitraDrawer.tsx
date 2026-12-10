@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
-import { askGramMitra } from '../services/aiService';
+import { askGramMitra, isGroqEnabled } from '../services/aiService';
 import type { VillageSnapshot } from '../services/dataService';
 import { isVoiceInputSupported, speakText, startVoiceInput } from '../services/voiceService';
 
@@ -34,9 +34,10 @@ export const GramMitraDrawer: React.FC<GramMitraDrawerProps> = ({ open, onClose,
     const q = text.trim();
     if (!q || loading) return;
     setInput('');
-    setMessages((prev) => [...prev, { role: 'user', text: q }]);
+    const nextHistory = [...messages, { role: 'user' as const, text: q }];
+    setMessages(nextHistory);
     setLoading(true);
-    const reply = await askGramMitra(q, lang, snapshot);
+    const reply = await askGramMitra(q, lang, snapshot, messages);
     setMessages((prev) => [...prev, { role: 'bot', text: reply }]);
     setLoading(false);
   };
@@ -57,7 +58,13 @@ export const GramMitraDrawer: React.FC<GramMitraDrawerProps> = ({ open, onClose,
             <div>
               <div className="text-[15px] font-bold text-on-surface">{t('gramMitra')}</div>
               <div className="text-[11px] text-muted">
-                {lang === 'mr' ? 'मराठी व English सहाय्यक' : 'Marathi & English Assistant'}
+                {isGroqEnabled()
+                  ? lang === 'mr'
+                    ? '⚡ Groq AI Live • मराठी व English सहाय्यक'
+                    : '⚡ Groq AI Live • Marathi & English Assistant'
+                  : lang === 'mr'
+                  ? 'मराठी व English सहाय्यक'
+                  : 'Marathi & English Assistant'}
               </div>
             </div>
           </div>
