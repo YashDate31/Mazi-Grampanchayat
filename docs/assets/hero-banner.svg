@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="Mazi Grampanchayat Futuristic Animated Banner">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#021813">
+        <animate attributeName="stop-color" values="#021813;#04241C;#021813" dur="10s" repeatCount="indefinite"/>
+      </stop>
+      <stop offset="50%" stop-color="#064E3B"/>
+      <stop offset="100%" stop-color="#021B17">
+        <animate attributeName="stop-color" values="#021B17;#032A24;#021B17" dur="10s" repeatCount="indefinite"/>
+      </stop>
+    </linearGradient>
+
+    <radialGradient id="emeraldGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="#059669" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#021813" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="goldGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#021813" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="goldStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+
+    <linearGradient id="sweepBeam" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#34D399" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#A7F3D0"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+
+    <pattern id="cyberGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#10B981" stroke-opacity="0.11" stroke-width="1"/>
+      <circle cx="0" cy="0" r="1.1" fill="#34D399" fill-opacity="0.25"/>
+    </pattern>
+
+    <clipPath id="cardClip">
+      <rect x="8" y="8" width="1184" height="324" rx="22"/>
+    </clipPath>
+  </defs>
+
+  <!-- Main Frame -->
+  <g clip-path="url(#cardClip)">
+    <rect x="0" y="0" width="1200" height="340" fill="url(#bgGrad)"/>
+    <rect x="0" y="0" width="1200" height="340" fill="url(#cyberGrid)"/>
+
+    <!-- Ambient Glows -->
+    <circle cx="190" cy="170" r="230" fill="url(#emeraldGlow)"/>
+    <circle cx="1010" cy="110" r="210" fill="url(#goldGlow)"/>
+
+    <!-- Animated Cyber Scan Sweep -->
+    <rect x="-320" y="0" width="320" height="340" fill="url(#sweepBeam)">
+      <animateTransform attributeName="transform" type="translate" from="0 0" to="1600 0" dur="6.5s" repeatCount="indefinite"/>
+    </rect>
+
+    <!-- Animated Horizon Wave -->
+    <path d="M0 286 Q 260 254, 540 284 T 1200 268 L 1200 340 L 0 340 Z" fill="#064E3B" fill-opacity="0.45">
+      <animate attributeName="d"
+        values="M0 286 Q 260 254, 540 284 T 1200 268 L 1200 340 L 0 340 Z;
+                M0 278 Q 300 302, 620 272 T 1200 284 L 1200 340 L 0 340 Z;
+                M0 286 Q 260 254, 540 284 T 1200 268 L 1200 340 L 0 340 Z"
+        dur="9s" repeatCount="indefinite"/>
+    </path>
+
+    <!-- Subtle Floating Data Nodes -->
+    <g fill="#34D399" fill-opacity="0.55">
+      <circle cx="960" cy="70" r="3"><animate attributeName="opacity" values="0.2;0.9;0.2" dur="3.1s" repeatCount="indefinite"/></circle>
+      <circle cx="1040" cy="145" r="2.5"><animate attributeName="opacity" values="0.9;0.2;0.9" dur="2.6s" repeatCount="indefinite"/></circle>
+      <circle cx="1115" cy="95" r="3.5"><animate attributeName="opacity" values="0.3;1;0.3" dur="4s" repeatCount="indefinite"/></circle>
+      <circle cx="885" cy="190" r="2"><animate attributeName="opacity" values="0.2;0.8;0.2" dur="3.5s" repeatCount="indefinite"/></circle>
+    </g>
+    <g stroke="#34D399" stroke-opacity="0.2" stroke-width="1">
+      <line x1="960" y1="70" x2="1040" y2="145"/>
+      <line x1="1040" y1="145" x2="1115" y2="95"/>
+      <line x1="960" y1="70" x2="1115" y2="95"/>
+      <line x1="885" y1="190" x2="1040" y2="145"/>
+    </g>
+
+    <!-- Left Orbital Civic Crest -->
+    <g transform="translate(155, 168)">
+      <!-- Outer Rotating Telemetry Ring -->
+      <circle cx="0" cy="0" r="88" fill="none" stroke="#10B981" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="10 8">
+        <animateTransform attributeName="transform" type="rotate" from="0 0 0" to="360 0 0" dur="24s" repeatCount="indefinite"/>
+      </circle>
+      <!-- Counter-rotating Saffron Dashed Ring -->
+      <circle cx="0" cy="0" r="76" fill="none" stroke="url(#goldStroke)" stroke-opacity="0.65" stroke-width="1.8" stroke-dasharray="4 9">
+        <animateTransform attributeName="transform" type="rotate" from="360 0 0" to="0 0 0" dur="18s" repeatCount="indefinite"/>
+      </circle>
+      <!-- Inner Shield -->
+      <circle cx="0" cy="0" r="62" fill="#032920" stroke="url(#goldStroke)" stroke-width="3"/>
+      <!-- Panchayat Bhavan Icon -->
+      <polygon points="-28,-8 0,-29 28,-8" fill="url(#goldStroke)"/>
+      <rect x="-22" y="-7" width="44" height="30" rx="3" fill="#ECFDF5"/>
+      <rect x="-15" y="0" width="7" height="19" rx="1" fill="#065F46"/>
+      <rect x="-3.5" y="0" width="7" height="19" rx="1" fill="#065F46"/>
+      <rect x="8" y="0" width="7" height="19" rx="1" fill="#065F46"/>
+      <!-- Flag -->
+      <line x1="0" y1="-44" x2="0" y2="-29" stroke="#FBBF24" stroke-width="2.4"/>
+      <polygon points="0,-44 16,-39 0,-34" fill="#F97316"/>
+      <!-- Prosperity Arc -->
+      <path d="M-32 33 Q 0 47 32 33" fill="none" stroke="#34D399" stroke-width="3" stroke-linecap="round"/>
+    </g>
+
+    <!-- Status Pill Top Left-Center -->
+    <g transform="translate(278, 50)">
+      <rect x="0" y="0" width="335" height="28" rx="14" fill="#064E3B" fill-opacity="0.8" stroke="#10B981" stroke-opacity="0.5"/>
+      <circle cx="18" cy="14" r="4.5" fill="#34D399">
+        <animate attributeName="opacity" values="1;0.25;1" dur="1.4s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx="18" cy="14" r="8" fill="#34D399" fill-opacity="0.25">
+        <animate attributeName="r" values="4.5;10;4.5" dur="1.4s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0.4;0;0.4" dur="1.4s" repeatCount="indefinite"/>
+      </circle>
+      <text x="34" y="18.5" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#A7F3D0" letter-spacing="1.2">
+        ₹0 GOVTECH STACK • LIVE DUAL SYNC
+      </text>
+    </g>
+
+    <!-- Main Hero Typography -->
+    <text x="278" y="132" font-family="Segoe UI, Nirmala UI, Arial, sans-serif" font-size="46" font-weight="800" fill="url(#titleGrad)" letter-spacing="0.5">
+      MAZI GRAMPANCHAYAT
+    </text>
+    <text x="280" y="176" font-family="Nirmala UI, Segoe UI, Arial, sans-serif" font-size="27" font-weight="700" fill="#FDE68A">
+      माझी ग्रामपंचायत  •  Digital Village Governance OS
+    </text>
+    <text x="280" y="212" font-family="Segoe UI, Arial, sans-serif" font-size="15.5" fill="#D1FAE5" fill-opacity="0.92">
+      PySide6 Desktop Admin + React 19 Citizen PWA • Groq AI • Qt HarfBuzz Marathi PDFs • Direct E-Sign
+    </text>
+
+    <!-- Telemetry KPI Pills Row -->
+    <g transform="translate(278, 240)" font-family="Segoe UI, Arial, sans-serif">
+      <g transform="translate(0, 0)">
+        <rect x="0" y="0" width="168" height="44" rx="10" fill="#032920" fill-opacity="0.9" stroke="#10B981" stroke-opacity="0.45"/>
+        <text x="14" y="19" font-size="10.5" fill="#6EE7B7" font-weight="700">ADMIN DESKTOP</text>
+        <text x="14" y="35" font-size="14" fill="#FFFFFF" font-weight="800">14 Live Modules</text>
+      </g>
+      <g transform="translate(182, 0)">
+        <rect x="0" y="0" width="168" height="44" rx="10" fill="#032920" fill-opacity="0.9" stroke="#10B981" stroke-opacity="0.45"/>
+        <text x="14" y="19" font-size="10.5" fill="#6EE7B7" font-weight="700">CITIZEN MOBILE PWA</text>
+        <text x="14" y="35" font-size="14" fill="#FFFFFF" font-weight="800">12 Routes + Guest</text>
+      </g>
+      <g transform="translate(364, 0)">
+        <rect x="0" y="0" width="174" height="44" rx="10" fill="#032920" fill-opacity="0.9" stroke="#F59E0B" stroke-opacity="0.5"/>
+        <text x="14" y="19" font-size="10.5" fill="#FDE68A" font-weight="700">STATUTORY DAKHLE</text>
+        <text x="14" y="35" font-size="14" fill="#FFFFFF" font-weight="800">9 Marathi Templates</text>
+      </g>
+      <g transform="translate(552, 0)">
+        <rect x="0" y="0" width="176" height="44" rx="10" fill="#032920" fill-opacity="0.9" stroke="#38BDF8" stroke-opacity="0.5"/>
+        <text x="14" y="19" font-size="10.5" fill="#BAE6FD" font-weight="700">ZERO-LOSS VAULT</text>
+        <text x="14" y="35" font-size="14" fill="#FFFFFF" font-weight="800">21 Tables + .ZIP</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Outer Glowing Frame -->
+  <rect x="8" y="8" width="1184" height="324" rx="22" fill="none" stroke="url(#goldStroke)" stroke-opacity="0.65" stroke-width="2"/>
+  <rect x="14" y="14" width="1172" height="312" rx="18" fill="none" stroke="#10B981" stroke-opacity="0.35" stroke-width="1"/>
+</svg>

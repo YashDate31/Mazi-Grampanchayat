@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" width="1200" height="220" role="img" aria-label="Live Dual Sync and Groq Neural Data Pipeline">
+  <defs>
+    <linearGradient id="panelBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#041F1A"/>
+      <stop offset="100%" stop-color="#072D24"/>
+    </linearGradient>
+    <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="220" rx="18" fill="#021511"/>
+  <rect x="4" y="4" width="1192" height="212" rx="15" fill="none" stroke="#065F46" stroke-width="1.5"/>
+
+  <!-- Connection Conduits -->
+  <line x1="330" y1="95" x2="455" y2="95" stroke="#10B981" stroke-opacity="0.45" stroke-width="3" stroke-dasharray="6 4"/>
+  <line x1="745" y1="95" x2="870" y2="95" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="3" stroke-dasharray="6 4"/>
+  <path d="M 190 158 C 190 198, 1010 198, 1010 158" fill="none" stroke="#F59E0B" stroke-opacity="0.32" stroke-width="2" stroke-dasharray="5 5"/>
+
+  <!-- Animated Data Packets (hidden in static renderers, glowing in live browsers) -->
+  <circle r="5" fill="#34D399" opacity="0">
+    <set attributeName="opacity" to="1"/>
+    <animateMotion dur="2.2s" repeatCount="indefinite" path="M 330 95 L 455 95"/>
+  </circle>
+  <circle r="4" fill="#FBBF24" opacity="0">
+    <set attributeName="opacity" to="1" begin="1.1s"/>
+    <animateMotion dur="2.2s" begin="1.1s" repeatCount="indefinite" path="M 455 95 L 330 95"/>
+  </circle>
+  <circle r="5" fill="#38BDF8" opacity="0">
+    <set attributeName="opacity" to="1"/>
+    <animateMotion dur="2.0s" repeatCount="indefinite" path="M 745 95 L 870 95"/>
+  </circle>
+  <circle r="4" fill="#A7F3D0" opacity="0">
+    <set attributeName="opacity" to="1" begin="1.0s"/>
+    <animateMotion dur="2.0s" begin="1.0s" repeatCount="indefinite" path="M 870 95 L 745 95"/>
+  </circle>
+  <circle r="4.5" fill="#F59E0B" opacity="0">
+    <set attributeName="opacity" to="1"/>
+    <animateMotion dur="4.2s" repeatCount="indefinite" path="M 190 158 C 190 198, 1010 198, 1010 158"/>
+  </circle>
+
+  <!-- Node 1: Citizen Mobile PWA -->
+  <g transform="translate(40, 32)">
+    <rect x="0" y="0" width="290" height="126" rx="14" fill="url(#panelBg)" stroke="#10B981" stroke-width="1.6"/>
+    <text x="18" y="28" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#6EE7B7">VILLAGER PORTAL • :5173</text>
+    <text x="18" y="54" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">React 19 + Vite PWA</text>
+    <text x="18" y="78" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#D1FAE5">• Voter ID + Guest Mode (Under-18)</text>
+    <text x="18" y="97" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#D1FAE5">• Voice Marathi, 9 Dakhle, E-Sign</text>
+    <text x="18" y="116" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#FDE68A">• Gram Mitra AI (Groq Live)</text>
+  </g>
+
+  <!-- Node 2: FastAPI Bridge + Groq + SMS -->
+  <g transform="translate(455, 24)">
+    <rect x="0" y="0" width="290" height="142" rx="14" fill="url(#panelBg)" stroke="#F59E0B" stroke-width="1.8"/>
+    <text x="18" y="28" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#FDE68A">NEURAL BRIDGE • :8787</text>
+    <text x="18" y="54" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">FastAPI + Groq + SMS</text>
+    <text x="18" y="79" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#E2E8F0">• Groq openai/gpt-oss-120b (Dual Key)</text>
+    <text x="18" y="98" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#E2E8F0">• Android Wi-Fi SMS (Traccar) / Mock</text>
+    <text x="18" y="117" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#E2E8F0">• Optional Supabase Cloud Sync</text>
+    <text x="18" y="133" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#6EE7B7">2.5s Live Bidirectional State Refresh</text>
+  </g>
+
+  <!-- Node 3: Admin Desktop Software -->
+  <g transform="translate(870, 32)">
+    <rect x="0" y="0" width="290" height="126" rx="14" fill="url(#panelBg)" stroke="#38BDF8" stroke-width="1.6"/>
+    <text x="18" y="28" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#BAE6FD">OFFICIAL DESKTOP • PySide6</text>
+    <text x="18" y="54" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="800" fill="#FFFFFF">Admin Software + SQLite</text>
+    <text x="18" y="78" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#E0F2FE">• Direct Pen/PDF E-Sign (pypdf)</text>
+    <text x="18" y="97" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#E0F2FE">• HarfBuzz Marathi PDF Certificates</text>
+    <text x="18" y="116" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#FDE68A">• 6-Tab Record Room + .ZIP Backup</text>
+  </g>
+
+  <text x="600" y="204" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#94A3B8">
+    SHA-256 Tamper-Evident Verification  •  Zero Cloud Lock-In (₹0 Local WAL SQLite)
+  </text>
+</svg>
