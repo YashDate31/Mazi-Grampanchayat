@@ -40,7 +40,7 @@ from app.services.sms.sms_service import SMSService
 from app.ui.components.charts import CategoryExpenseDonutWidget, FinanceTrendChartWidget
 from app.ui.components.kpi_card import KpiCard
 from app.ui.components.photo_lightbox import PhotoLightbox, pixmap_from_src
-from app.ui.components.smooth_scroll import SmoothScrollArea, make_page_scroll
+from app.ui.components.smooth_scroll import SmoothScrollArea, make_page_scroll, reset_table
 from app.ui.components.status_badge import badge_cell
 from app.ui.views.doc_signing_view import SignaturePadWidget
 
@@ -207,7 +207,7 @@ class CertificateVerifyDialog(QDialog):
         rej = QPushButton("❌ Reject")
         rej.setObjectName("SecondaryBtn")
         rej.clicked.connect(self._reject)
-        iss = QPushButton("✅ Verify Docs, Sign & Issue Certificate PDF")
+        iss = QPushButton("✅ Verify Docs, Sign && Issue Certificate PDF")
         iss.setObjectName("PrimaryBtn")
         iss.clicked.connect(self._approve)
         btns.addWidget(rej)
@@ -295,14 +295,19 @@ class CertificatesView(QWidget):
         self.table = QTableWidget(0, 7)
         self.table.setMinimumHeight(400)
         self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels([
             "Application ID", "Applicant", "Certificate Type", "Docs & Proofs", "Applied Date", "Status", "Actions"
         ])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(0, 124)
+        self.table.setColumnWidth(1, 180)
+        self.table.setColumnWidth(2, 175)
+        self.table.setColumnWidth(4, 105)
         self.table.setColumnWidth(5, 124)
-        self.table.setColumnWidth(6, 225)
+        self.table.setColumnWidth(6, 200)
         root.addWidget(self.table)
         self.refresh()
 
@@ -318,6 +323,7 @@ class CertificatesView(QWidget):
         self.kpi_rej.update_data("Rejected", str(sum(1 for r in all_rows if r["status"] == "Rejected")), "Closed")
 
         rows = self.repo.list_certificates(self.search_in.text(), self._status_filter)
+        reset_table(self.table)
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
             self.table.setRowHeight(i, 58)
@@ -338,7 +344,7 @@ class CertificatesView(QWidget):
             wl = QHBoxLayout(wrap)
             wl.setContentsMargins(4, 4, 4, 4)
             wl.setSpacing(6)
-            verify_btn = QPushButton("📄 Inspect & Issue" if r["status"] != "Approved" else "✅ Issued / Re-Sign")
+            verify_btn = QPushButton("📄 Inspect && Issue" if r["status"] != "Approved" else "✅ Issued / Re-Sign")
             verify_btn.setObjectName("PrimaryBtn" if r["status"] != "Approved" else "SecondaryBtn")
             verify_btn.clicked.connect(lambda _=False, row=r: self._open_verify_dialog(row))
             wl.addWidget(verify_btn)
@@ -522,11 +528,16 @@ class FinanceView(QWidget):
         self.table = QTableWidget(0, 6)
         self.table.setMinimumHeight(340)
         self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels(["Date", "Type", "Category", "Description", "Reference", "Amount"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(1, 105)
+        self.table.setColumnWidth(0, 108)
+        self.table.setColumnWidth(1, 108)
+        self.table.setColumnWidth(2, 145)
+        self.table.setColumnWidth(4, 140)
+        self.table.setColumnWidth(5, 125)
         root.addWidget(self.table)
         self.refresh()
 
@@ -542,6 +553,7 @@ class FinanceView(QWidget):
         self.cat_donut.plot(all_rows)
 
         rows = self.repo.list_finance(tx_type=self.type_combo.currentText())
+        reset_table(self.table)
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
             self.table.setRowHeight(i, 48)
@@ -630,20 +642,25 @@ class WasteView(QWidget):
         self.table = QTableWidget(0, 6)
         self.table.setMinimumHeight(380)
         self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels(["Ward", "Area", "Collection Time", "Worker / Vehicle", "Status", "Action"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(4, 120)
-        self.table.setColumnWidth(5, 135)
+        self.table.setColumnWidth(0, 86)
+        self.table.setColumnWidth(2, 155)
+        self.table.setColumnWidth(3, 185)
+        self.table.setColumnWidth(4, 124)
+        self.table.setColumnWidth(5, 138)
         root.addWidget(self.table)
         self.refresh()
 
     def refresh(self) -> None:
         rows = self.repo.list_waste_schedules()
+        reset_table(self.table)
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
-            self.table.setRowHeight(i, 52)
+            self.table.setRowHeight(i, 54)
             self.table.setItem(i, 0, QTableWidgetItem(f"Ward {r['ward']}"))
             self.table.setItem(i, 1, QTableWidgetItem(r["area_name"]))
             self.table.setItem(i, 2, QTableWidgetItem(r["collection_time"]))
@@ -652,10 +669,11 @@ class WasteView(QWidget):
 
             wrap = QWidget()
             wl = QHBoxLayout(wrap)
-            wl.setContentsMargins(4, 4, 4, 4)
+            wl.setContentsMargins(6, 4, 6, 4)
             next_st = "In Progress" if r["status"] == "Pending" else "Completed"
-            btn = QPushButton("Start" if r["status"] == "Pending" else ("Complete" if r["status"] == "In Progress" else "Done ✓"))
-            btn.setObjectName("SecondaryBtn")
+            btn = QPushButton("Start Route" if r["status"] == "Pending" else ("Complete" if r["status"] == "In Progress" else "Done ✓"))
+            btn.setObjectName("PrimaryBtn" if r["status"] != "Completed" else "SecondaryBtn")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setEnabled(r["status"] != "Completed")
             btn.clicked.connect(lambda _=False, wid=r["id"], w=r["ward"], st=next_st: self._advance(wid, w, st))
             wl.addWidget(btn)
@@ -834,7 +852,7 @@ class GramSabhaView(QWidget):
                 res.setStyleSheet("color: #15803D;")
                 lay.addWidget(res)
             elif not m["is_past"]:
-                rec_btn = QPushButton("Record Attendance & Publish Resolutions")
+                rec_btn = QPushButton("Record Attendance && Publish Resolutions")
                 rec_btn.setObjectName("SecondaryBtn")
                 rec_btn.clicked.connect(lambda _=False, row=m: self._complete_meeting(row))
                 lay.addWidget(rec_btn, alignment=Qt.AlignmentFlag.AlignRight)
@@ -933,6 +951,7 @@ class UsersView(QWidget):
         self.cit_table = QTableWidget(0, 6)
         self.cit_table.setMinimumHeight(380)
         self.cit_table.setShowGrid(False)
+        self.cit_table.setAlternatingRowColors(True)
         self.cit_table.setHorizontalHeaderLabels(["Photo", "Full Name", "Voter ID", "Ward / Phone", "Status", "Verify Action"])
         self.cit_table.verticalHeader().setVisible(False)
         self.cit_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -941,7 +960,7 @@ class UsersView(QWidget):
         self.cit_table.setColumnWidth(2, 130)
         self.cit_table.setColumnWidth(3, 145)
         self.cit_table.setColumnWidth(4, 115)
-        self.cit_table.setColumnWidth(5, 175)
+        self.cit_table.setColumnWidth(5, 190)
         cit_lay.addWidget(self.cit_table, 1)
         self.tabs.addTab(cit_tab, "Citizen Registrations")
 
@@ -952,13 +971,14 @@ class UsersView(QWidget):
         self.table = QTableWidget(0, 7)
         self.table.setMinimumHeight(380)
         self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels(["Full Name", "Role", "Department", "Ward", "Phone", "Status", "Action"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(1, 145)
-        self.table.setColumnWidth(5, 100)
-        self.table.setColumnWidth(6, 115)
+        self.table.setColumnWidth(5, 105)
+        self.table.setColumnWidth(6, 126)
         staff_lay.addWidget(self.table, 1)
         self.tabs.addTab(staff_tab, "Panchayat Officials")
 
@@ -968,6 +988,7 @@ class UsersView(QWidget):
     def refresh(self) -> None:
         self._refresh_citizens()
         rows = self.repo.list_users()
+        reset_table(self.table)
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
             self.table.setRowHeight(i, 54)
@@ -1004,6 +1025,7 @@ class UsersView(QWidget):
         citizens = self.repo.list_citizen_accounts()
         pending_cnt = sum(1 for c in citizens if c["approval_status"] == "Pending")
         self.tabs.setTabText(0, f"Citizen Registrations ({pending_cnt} Pending)" if pending_cnt else "Citizen Registrations")
+        reset_table(self.cit_table)
         self.cit_table.setRowCount(len(citizens))
         for i, c in enumerate(citizens):
             self.cit_table.setRowHeight(i, 60)

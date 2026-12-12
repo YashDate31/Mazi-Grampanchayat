@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 
 from app.db.repositories.scaffold_repos import ScaffoldRepositories
 from app.ui.components.kpi_card import KpiCard
-from app.ui.components.smooth_scroll import make_page_scroll
+from app.ui.components.smooth_scroll import make_page_scroll, reset_table
 from app.ui.components.status_badge import badge_cell
 
 
@@ -166,6 +166,7 @@ class EmergencyView(QWidget):
 
         self.table = QTableWidget(0, 7)
         self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setMinimumHeight(420)
         self.table.setHorizontalHeaderLabels([
             "Service Name", "Category", "Emergency No", "Doctor / Alt No", "Ward / Availability", "Status", "Actions"
@@ -173,11 +174,12 @@ class EmergencyView(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(1, 120)
+        self.table.setColumnWidth(1, 125)
         self.table.setColumnWidth(2, 130)
         self.table.setColumnWidth(3, 135)
-        self.table.setColumnWidth(5, 95)
-        self.table.setColumnWidth(6, 210)
+        self.table.setColumnWidth(4, 130)
+        self.table.setColumnWidth(5, 100)
+        self.table.setColumnWidth(6, 215)
         root.addWidget(self.table)
         self.refresh()
 
@@ -197,6 +199,7 @@ class EmergencyView(QWidget):
         self.kpi_live.update_data("Active on Web", str(act), "Visible to citizens")
 
         rows = self.repo.list_emergency_services(category=self._category)
+        reset_table(self.table)
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
             self.table.setRowHeight(i, 62)

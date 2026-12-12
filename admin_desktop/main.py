@@ -29,6 +29,7 @@ def main() -> int:
     settings = AppSettings()
 
     qt_app = QApplication(sys.argv)
+    qt_app.setStyle("Fusion")
     qt_app.setApplicationName("Mazi Grampanchayat Admin")
 
     qss_path = ASSETS_DIR / "styles" / "theme.qss"

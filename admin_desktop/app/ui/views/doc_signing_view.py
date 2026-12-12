@@ -14,11 +14,14 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QTabBar,
     QTableWidget,
     QTableWidgetItem,
@@ -33,7 +36,7 @@ from app.db.repositories.scaffold_repos import ScaffoldRepositories
 from app.services.pdf_service import PDFReportService
 from app.services.sms.sms_service import SMSService
 from app.ui.components.kpi_card import KpiCard
-from app.ui.components.smooth_scroll import SmoothScrollArea, make_page_scroll
+from app.ui.components.smooth_scroll import SmoothScrollArea, make_page_scroll, reset_table
 from app.ui.components.status_badge import badge_cell
 
 
@@ -390,7 +393,7 @@ class SignDocumentDialog(QDialog):
         rej_btn = QPushButton("❌ Reject")
         rej_btn.setObjectName("SecondaryBtn")
         rej_btn.clicked.connect(self._reject)
-        sign_btn = QPushButton("✍️ Complete Sign & Send to Villager")
+        sign_btn = QPushButton("✍️ Complete Sign && Send to Villager")
         sign_btn.setObjectName("PrimaryBtn")
         sign_btn.clicked.connect(self._sign)
         btns.addWidget(rej_btn)
@@ -466,12 +469,29 @@ class DocSigningView(QWidget):
         crumb.setObjectName("Breadcrumb")
         root.addWidget(crumb)
 
+        hdr = QHBoxLayout()
+        hdr_col = QVBoxLayout()
         title = QLabel("Digital Document Signing Desk (E-Sign)")
         title.setObjectName("PageTitle")
         sub = QLabel("Open citizen attachments directly, draw Sarpanch / Gram Sevak / Talathi signature on them, & return signed files")
         sub.setObjectName("PageSubtitle")
-        root.addWidget(title)
-        root.addWidget(sub)
+        hdr_col.addWidget(title)
+        hdr_col.addWidget(sub)
+        hdr.addLayout(hdr_col, 1)
+
+        ref_btn = QPushButton("🔄 Refresh")
+        ref_btn.setObjectName("SecondaryBtn")
+        ref_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        ref_btn.clicked.connect(self.refresh)
+
+        new_btn = QPushButton("+ New E-Sign Document")
+        new_btn.setObjectName("PrimaryBtn")
+        new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        new_btn.clicked.connect(self._create_offline_request)
+
+        hdr.addWidget(ref_btn)
+        hdr.addWidget(new_btn)
+        root.addLayout(hdr)
 
         kpi_row = QHBoxLayout()
         self.kpi_total = KpiCard("Total Requests", "0", "", "#0F172A", "doc_signing", "#F8FAFC")
@@ -493,6 +513,7 @@ class DocSigningView(QWidget):
 
         self.table = QTableWidget(0, 7)
         self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setMinimumHeight(420)
         self.table.setHorizontalHeaderLabels([
             "Ref No", "Citizen", "Document Title", "Signatory Role", "Date", "Status", "Action"
@@ -500,8 +521,12 @@ class DocSigningView(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(5, 110)
-        self.table.setColumnWidth(6, 175)
+        self.table.setColumnWidth(0, 126)
+        self.table.setColumnWidth(1, 175)
+        self.table.setColumnWidth(3, 155)
+        self.table.setColumnWidth(4, 108)
+        self.table.setColumnWidth(5, 112)
+        self.table.setColumnWidth(6, 184)
         root.addWidget(self.table)
         self.refresh()
 
@@ -517,6 +542,7 @@ class DocSigningView(QWidget):
         self.kpi_rej.update_data("Rejected", str(sum(1 for r in all_rows if r["status"] == "Rejected")), "Returned")
 
         rows = self.repo.list_sign_requests(self._status_filter)
+        reset_table(self.table)
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
             self.table.setRowHeight(i, 60)
@@ -532,7 +558,7 @@ class DocSigningView(QWidget):
             wrap = QWidget()
             wl = QHBoxLayout(wrap)
             wl.setContentsMargins(4, 4, 4, 4)
-            btn = QPushButton("✍️ Open & Sign" if r["status"] == "Pending" else "👁️ View / Re-Sign")
+            btn = QPushButton("✍️ Open && Sign" if r["status"] == "Pending" else "👁️ View / Re-Sign")
             btn.setObjectName("PrimaryBtn" if r["status"] == "Pending" else "SecondaryBtn")
             btn.clicked.connect(lambda _=False, row=r: self._open_sign_dialog(row))
             wl.addWidget(btn)
@@ -595,3 +621,83 @@ class DocSigningView(QWidget):
             self.notify_cb(f"{doc_req['request_no']} rejected.", "warning")
         self.refresh()
         self.on_data_changed()
+
+    def _create_offline_request(self) -> None:
+        """Let officials upload a physical walk-in citizen document directly for E-Sign."""
+        import mimetypes
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Log Offline Document for Direct E-Sign")
+        dlg.setMinimumWidth(460)
+        lay = QVBoxLayout(dlg)
+        form = QFormLayout()
+        c_name = QLineEdit()
+        c_phone = QLineEdit("+91 ")
+        c_ward = QSpinBox()
+        c_ward.setRange(1, 10)
+        doc_title = QLineEdit()
+        doc_title.setPlaceholderText("e.g., Farm Road NOC / Bonafide Letter")
+        role_cb = QComboBox()
+        role_cb.addItems(["Sarpanch", "Gram Sevak", "Talathi", "Sarpanch & Gram Sevak"])
+        chosen: dict[str, str] = {"name": "", "url": ""}
+        file_lbl = QLabel("No attachment selected (PDF / Image)")
+        file_lbl.setStyleSheet("color:#475569; font-size:11.5px;")
+        pick = QPushButton("📎 Attach PDF / Image")
+        pick.setObjectName("SecondaryBtn")
+
+        def _pick() -> None:
+            path, _ = QFileDialog.getOpenFileName(dlg, "Select Document", "", "Documents (*.pdf *.png *.jpg *.jpeg *.webp)")
+            if not path:
+                return
+            p = Path(path)
+            mime, _ = mimetypes.guess_type(str(p))
+            raw = p.read_bytes()
+            chosen["name"] = p.name
+            chosen["url"] = f"data:{mime or 'application/octet-stream'};base64," + base64.b64encode(raw).decode("ascii")
+            file_lbl.setText(f"{p.name} ({len(raw) / 1024:.1f} KB)")
+
+        pick.clicked.connect(_pick)
+        f_row = QHBoxLayout()
+        f_row.addWidget(file_lbl, 1)
+        f_row.addWidget(pick)
+
+        form.addRow("Citizen Name *:", c_name)
+        form.addRow("Mobile:", c_phone)
+        form.addRow("Ward:", c_ward)
+        form.addRow("Document Title *:", doc_title)
+        form.addRow("Signatory Role:", role_cb)
+        form.addRow("File Attachment:", f_row)
+        lay.addLayout(form)
+
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.setObjectName("SecondaryBtn")
+        cancel.clicked.connect(dlg.reject)
+        save = QPushButton("Create Request")
+        save.setObjectName("PrimaryBtn")
+
+        def _submit() -> None:
+            if not c_name.text().strip() or not doc_title.text().strip():
+                QMessageBox.warning(dlg, "Required", "Citizen name and document title are required.")
+                return
+            dlg.accept()
+
+        save.clicked.connect(_submit)
+        btns.addWidget(cancel)
+        btns.addWidget(save)
+        lay.addLayout(btns)
+
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            created = self.repo.create_sign_request({
+                "citizen_name": c_name.text().strip(),
+                "citizen_phone": c_phone.text().strip(),
+                "ward": c_ward.value(),
+                "document_title": doc_title.text().strip(),
+                "signatory_role": role_cb.currentText(),
+                "original_doc_name": chosen["name"],
+                "original_doc_data_url": chosen["url"],
+            })
+            self.refresh()
+            self.on_data_changed()
+            self.notify_cb(f"Added E-Sign request {created['request_no']}.", "success")

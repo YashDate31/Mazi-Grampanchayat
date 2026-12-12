@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 from app.db.repositories.scheme_repo import SchemeRepository
 from app.i18n.translator import Translator
 from app.services.sms.sms_service import SMSService
-from app.ui.components.smooth_scroll import make_page_scroll
+from app.ui.components.smooth_scroll import make_page_scroll, reset_table
 from app.ui.components.status_badge import badge_cell
 
 
@@ -168,6 +168,7 @@ class SchemesView(QWidget):
         self.table = QTableWidget(0, 6)
         self.table.setMinimumHeight(400)
         self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels([
             "Scheme Name", "Category & Dept", "Benefit", "Required Documents Checklist", "Status", "Actions",
         ])
@@ -175,8 +176,10 @@ class SchemesView(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(4, 100)
-        self.table.setColumnWidth(5, 175)
+        self.table.setColumnWidth(1, 155)
+        self.table.setColumnWidth(2, 130)
+        self.table.setColumnWidth(4, 108)
+        self.table.setColumnWidth(5, 180)
         root.addWidget(self.table, 1)
 
         self.translator.language_changed.connect(self.retranslate)
@@ -189,6 +192,7 @@ class SchemesView(QWidget):
     def refresh(self) -> None:
         rows = self.repo.list_all(search=self.search_in.text(), active_filter=self._active_filter)
         is_mr = self.translator.lang == "mr"
+        reset_table(self.table)
         self.table.setRowCount(len(rows))
         for i, row in enumerate(rows):
             self.table.setRowHeight(i, 62)

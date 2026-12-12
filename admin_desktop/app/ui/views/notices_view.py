@@ -29,7 +29,7 @@ from app.db.repositories.notice_repo import NoticeRepository
 from app.i18n.translator import Translator
 from app.services.ai.base import AIService
 from app.services.sms.sms_service import SMSService
-from app.ui.components.smooth_scroll import make_page_scroll
+from app.ui.components.smooth_scroll import make_page_scroll, reset_table
 from app.ui.components.status_badge import badge_cell
 
 
@@ -74,7 +74,7 @@ class SMSSimulatorDialog(QDialog):
             quick_row.addWidget(b)
         root.addLayout(quick_row)
 
-        send_btn = QPushButton("📲 Simulate Incoming SMS & Auto-Reply")
+        send_btn = QPushButton("📲 Simulate Incoming SMS && Auto-Reply")
         send_btn.setObjectName("PrimaryBtn")
         send_btn.clicked.connect(self._process_sms)
         root.addWidget(send_btn)
@@ -159,7 +159,7 @@ class CreateNoticeDialog(QDialog):
         self.rough_in.setPlaceholderText("1-line rough note (e.g. 'water off tomorrow 8 to 12 ward 3 pipe repair')")
         self.cat_in = QComboBox()
         self.cat_in.addItems(["Water Supply", "Gram Sabha", "Health", "Tax", "General"])
-        ai_btn = QPushButton("✨ AI Draft Marathi & SMS")
+        ai_btn = QPushButton("✨ AI Draft Marathi && SMS")
         ai_btn.setObjectName("AiBtn")
         ai_btn.clicked.connect(self._ai_draft)
         ai_box.addWidget(self.rough_in, 2)
@@ -198,7 +198,7 @@ class CreateNoticeDialog(QDialog):
         cancel = QPushButton("Cancel")
         cancel.setObjectName("SecondaryBtn")
         cancel.clicked.connect(self.reject)
-        send = QPushButton("Publish & Broadcast")
+        send = QPushButton("Publish && Broadcast")
         send.setObjectName("PrimaryBtn")
         send.clicked.connect(self._validate)
         btns.addWidget(cancel)
@@ -331,12 +331,17 @@ class NoticesView(QWidget):
         self.table = QTableWidget(0, 7)
         self.table.setMinimumHeight(380)
         self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels(["Title", "Category", "Channel", "Target Audience", "Date", "Status", "Action"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(1, 115)
+        self.table.setColumnWidth(2, 100)
+        self.table.setColumnWidth(3, 125)
+        self.table.setColumnWidth(4, 105)
         self.table.setColumnWidth(5, 110)
-        self.table.setColumnWidth(6, 100)
+        self.table.setColumnWidth(6, 116)
         root.addWidget(self.table, 1)
 
         self.translator.language_changed.connect(self.retranslate)
@@ -349,6 +354,7 @@ class NoticesView(QWidget):
     def refresh(self) -> None:
         rows = self.repo.list_all(self._channel_filter)
         is_mr = self.translator.lang == "mr"
+        reset_table(self.table)
         self.table.setRowCount(len(rows))
         for i, row in enumerate(rows):
             self.table.setRowHeight(i, 60)

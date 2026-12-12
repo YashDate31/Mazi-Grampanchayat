@@ -4,7 +4,21 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPropertyAnimation, Qt
 from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QAbstractItemView, QAbstractScrollArea, QFrame, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QAbstractScrollArea, QFrame, QScrollArea, QTableWidget, QVBoxLayout, QWidget
+
+
+def reset_table(table: QTableWidget) -> None:
+    """Safely detach and delete cell widgets before repopulating so zero ghost widgets remain."""
+    for r in range(table.rowCount()):
+        for c in range(table.columnCount()):
+            w = table.cellWidget(r, c)
+            if w is not None:
+                table.removeCellWidget(r, c)
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+    table.clearContents()
+    table.setRowCount(0)
 
 
 class _SmoothWheelFilter(QObject):
@@ -89,7 +103,8 @@ class SmoothScrollArea(QScrollArea):
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.viewport().setStyleSheet("background: transparent;")
+        self.viewport().setObjectName("ScrollViewport")
+        self.viewport().setStyleSheet("QWidget#ScrollViewport { background: transparent; border: none; }")
         self._target_y = 0
         self._anim = QPropertyAnimation(self.verticalScrollBar(), b"value", self)
         self._anim.setDuration(180)
@@ -133,7 +148,8 @@ def make_page_scroll(page: QWidget, margins: tuple[int, int, int, int] = (20, 16
     outer.addWidget(scroll)
 
     container = QWidget()
-    container.setStyleSheet("background: transparent;")
+    container.setObjectName("ScrollCanvas")
+    container.setStyleSheet("QWidget#ScrollCanvas { background: transparent; border: none; }")
     lay = QVBoxLayout(container)
     lay.setContentsMargins(*margins)
     lay.setSpacing(spacing)

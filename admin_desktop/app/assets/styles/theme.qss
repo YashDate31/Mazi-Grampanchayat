@@ -1,5 +1,6 @@
 /* ==========================================================================
-   MAZI GRAMPANCHAYAT — EXECUTIVE DIGITAL GOVERNANCE THEME (Rich Emerald & Slate)
+   MAZI GRAMPANCHAYAT — EXECUTIVE DIGITAL GOVERNANCE THEME (Fusion QSS)
+   High-contrast Emerald, Slate & Saffron palette across all 14 views.
    ========================================================================== */
 
 * {
@@ -8,12 +9,12 @@
 }
 
 QMainWindow, QWidget#MainCanvas {
-    background-color: #EAEFF5;
+    background-color: #EEF2F6;
 }
 
 /* Rich Dark Emerald Sidebar */
 QWidget#Sidebar, QFrame#Sidebar {
-    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #082920, stop:1 #0D3B2E);
+    background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #06281F, stop:1 #0B3B2E);
     border-right: 1px solid #064E3B;
 }
 
@@ -33,7 +34,7 @@ QWidget#Sidebar QPushButton#NavItem {
     text-align: left;
     padding: 10px 14px;
     border-radius: 9px;
-    border: none;
+    border: 1px solid transparent;
     border-left: 3px solid transparent;
     background-color: transparent;
     color: #E2F1EA;
@@ -68,8 +69,20 @@ QLineEdit#GlobalSearch, QLineEdit, QComboBox, QTextEdit, QDateEdit, QSpinBox, QD
     color: #0F172A;
 }
 
-QLineEdit:focus, QComboBox:focus, QTextEdit:focus {
-    border: 1.5px solid #1B7F4C;
+QLineEdit:focus, QComboBox:focus, QTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+    border: 1.5px solid #059669;
+}
+
+QComboBox::drop-down {
+    border: none;
+    width: 24px;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #FFFFFF;
+    border: 1px solid #CBD5E1;
+    selection-background-color: #D1FAE5;
+    selection-color: #064E3B;
 }
 
 QLineEdit#GlobalSearch {
@@ -108,48 +121,83 @@ QLabel#SectionTitle {
     color: #0F172A;
 }
 
-/* Primary & Secondary Buttons */
+/* Primary, Secondary & AI Buttons (Explicit borders + solid/background guarantee high contrast on Windows) */
 QPushButton#PrimaryBtn {
-    background-color: #1B7F4C;
+    background-color: #057A55;
     color: #FFFFFF;
-    border: none;
+    border: 1px solid #046C4E;
     border-radius: 8px;
     padding: 8px 16px;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 700;
+    min-height: 20px;
 }
 
 QPushButton#PrimaryBtn:hover {
-    background-color: #15683E;
+    background-color: #046C4E;
+    border-color: #03543F;
+}
+
+QPushButton#PrimaryBtn:pressed {
+    background-color: #03543F;
+}
+
+QPushButton#PrimaryBtn:disabled {
+    background-color: #E2E8F0;
+    color: #94A3B8;
+    border-color: #CBD5E1;
 }
 
 QPushButton#SecondaryBtn {
     background-color: #FFFFFF;
-    color: #0F172A;
+    color: #1E293B;
     border: 1px solid #CBD5E1;
     border-radius: 8px;
-    padding: 8px 14px;
-    font-size: 13px;
-    font-weight: 500;
+    padding: 7px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    min-height: 18px;
 }
 
 QPushButton#SecondaryBtn:hover {
-    background-color: #F8FAFC;
+    background-color: #F1F5F9;
     border-color: #94A3B8;
+    color: #0F172A;
+}
+
+QPushButton#SecondaryBtn:pressed {
+    background-color: #E2E8F0;
+}
+
+QPushButton#SecondaryBtn:disabled {
+    background-color: #F8FAFC;
+    color: #94A3B8;
+    border-color: #E2E8F0;
 }
 
 QPushButton#AiBtn {
     background-color: #EFF6FF;
     color: #1D4ED8;
-    border: 1px solid #BFDBFE;
+    border: 1px solid #93C5FD;
     border-radius: 8px;
-    padding: 7px 12px;
-    font-size: 12px;
+    padding: 7px 13px;
+    font-size: 12.5px;
     font-weight: 600;
 }
 
 QPushButton#AiBtn:hover {
     background-color: #DBEAFE;
+    border-color: #60A5FA;
+}
+
+/* Compact padding inside table cell action buttons so text never clips */
+QTableWidget QPushButton#PrimaryBtn,
+QTableWidget QPushButton#SecondaryBtn,
+QTableWidget QPushButton#AiBtn {
+    padding: 5px 10px;
+    font-size: 12px;
+    border-radius: 7px;
+    min-height: 18px;
 }
 
 QPushButton#SyncBadge[online="true"] {
@@ -175,6 +223,7 @@ QPushButton#SyncBadge[online="false"] {
 /* Tables */
 QTableWidget {
     background-color: #FFFFFF;
+    alternate-background-color: #F8FAFC;
     border: 1px solid #CBD5E1;
     border-radius: 10px;
     gridline-color: transparent;
@@ -184,18 +233,22 @@ QTableWidget {
 }
 
 QHeaderView::section {
-    background-color: #0F3D2E;
+    background-color: #0B3B2E;
     color: #FFFFFF;
     font-weight: 700;
     font-size: 12px;
-    padding: 10px 10px;
+    padding: 10px 8px;
     border: none;
     border-bottom: 2px solid #10B981;
 }
 
 QTableWidget::item {
-    padding: 8px 10px;
+    padding: 7px 8px;
     border-bottom: 1px solid #F1F5F9;
+}
+
+QTableWidget::item:hover {
+    background-color: #F0FDF4;
 }
 
 QLabel#Breadcrumb {
@@ -216,7 +269,7 @@ QProgressBar {
 }
 
 QProgressBar::chunk {
-    background-color: #1B7F4C;
+    background-color: #059669;
     border-radius: 5px;
 }
 
@@ -228,7 +281,7 @@ QTabWidget::pane {
 
 QTabBar::tab {
     background: #FFFFFF;
-    border: 1px solid #E2E8F0;
+    border: 1px solid #CBD5E1;
     border-radius: 8px;
     padding: 7px 14px;
     margin-right: 6px;
@@ -237,16 +290,22 @@ QTabBar::tab {
     color: #475569;
 }
 
+QTabBar::tab:hover {
+    background: #F0FDF4;
+    border-color: #86EFAC;
+    color: #065F46;
+}
+
 QTabBar::tab:selected {
-    background: #1B7F4C;
+    background: #065F46;
     color: #FFFFFF;
-    border-color: #1B7F4C;
+    border-color: #065F46;
 }
 
 /* Right AI Copilot Drawer */
 QWidget#CopilotDrawer {
     background-color: #FFFFFF;
-    border-left: 1px solid #E2E8F0;
+    border-left: 1px solid #CBD5E1;
 }
 
 QScrollArea {
@@ -260,7 +319,7 @@ QTableView {
 
 QScrollBar:vertical {
     background: transparent;
-    width: 9px;
+    width: 8px;
     margin: 2px;
 }
 
@@ -271,5 +330,21 @@ QScrollBar::handle:vertical {
 }
 
 QScrollBar::handle:vertical:hover {
-    background: #1B7F4C;
+    background: #059669;
+}
+
+QScrollBar:horizontal {
+    background: transparent;
+    height: 8px;
+    margin: 2px;
+}
+
+QScrollBar::handle:horizontal {
+    background: #94A3B8;
+    border-radius: 4px;
+    min-width: 28px;
+}
+
+QScrollBar::handle:horizontal:hover {
+    background: #059669;
 }

@@ -35,7 +35,7 @@ from app.i18n.translator import Translator
 from app.services.pdf_service import PDFReportService
 from app.ui.components.kpi_card import KpiCard
 from app.ui.components.photo_lightbox import PhotoLightbox, pixmap_from_src
-from app.ui.components.smooth_scroll import make_page_scroll
+from app.ui.components.smooth_scroll import make_page_scroll, reset_table
 from app.ui.components.status_badge import badge_cell
 
 
@@ -285,6 +285,7 @@ class WorksView(QWidget):
         self.table = QTableWidget(0, 10)
         self.table.setMinimumHeight(400)
         self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels([
             "Work Code", "Work Name", "Ward", "Department", "Estimated Cost",
             "Expected End", "Progress", "Status", "Photos", "Action",
@@ -292,9 +293,15 @@ class WorksView(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(0, 115)
+        self.table.setColumnWidth(2, 76)
+        self.table.setColumnWidth(3, 125)
+        self.table.setColumnWidth(4, 118)
+        self.table.setColumnWidth(5, 105)
+        self.table.setColumnWidth(6, 115)
         self.table.setColumnWidth(7, 118)
         self.table.setColumnWidth(8, 72)
-        self.table.setColumnWidth(9, 155)
+        self.table.setColumnWidth(9, 170)
         root.addWidget(self.table, 1)
 
         self.count_lbl = QLabel("Showing 0 works")
@@ -322,6 +329,7 @@ class WorksView(QWidget):
         )
         self.count_lbl.setText(f"Showing {len(rows)} public work(s)")
         is_mr = self.translator.lang == "mr"
+        reset_table(self.table)
         self.table.setRowCount(len(rows))
 
         for i, row in enumerate(rows):

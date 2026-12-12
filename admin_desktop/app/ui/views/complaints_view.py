@@ -35,7 +35,7 @@ from app.services.ai.base import AIService
 from app.services.sms.sms_service import SMSService
 from app.ui.components.kpi_card import KpiCard
 from app.ui.components.photo_lightbox import PhotoLightbox, pixmap_from_src
-from app.ui.components.smooth_scroll import make_page_scroll
+from app.ui.components.smooth_scroll import make_page_scroll, reset_table
 from app.ui.components.status_badge import badge_cell
 
 
@@ -91,7 +91,7 @@ class NewComplaintDialog(QDialog):
         photo_row.addWidget(pick_btn)
 
         ai_row = QHBoxLayout()
-        triage_btn = QPushButton("✨ AI Auto-Triage & Check Duplicates")
+        triage_btn = QPushButton("✨ AI Auto-Triage && Check Duplicates")
         triage_btn.setObjectName("AiBtn")
         triage_btn.clicked.connect(self._run_ai)
         ai_row.addWidget(triage_btn)
@@ -139,7 +139,7 @@ class NewComplaintDialog(QDialog):
         cancel_btn = QPushButton("Cancel")
         cancel_btn.setObjectName("SecondaryBtn")
         cancel_btn.clicked.connect(self.reject)
-        save_btn = QPushButton("Submit Complaint & Send SMS")
+        save_btn = QPushButton("Submit Complaint && Send SMS")
         save_btn.setObjectName("PrimaryBtn")
         save_btn.clicked.connect(self._validate_and_accept)
         btns.addWidget(cancel_btn)
@@ -345,7 +345,7 @@ class ComplaintDetailDialog(QDialog):
         cancel = QPushButton("Close")
         cancel.setObjectName("SecondaryBtn")
         cancel.clicked.connect(self.reject)
-        save = QPushButton("Save Update & Send SMS")
+        save = QPushButton("Save Update && Send SMS")
         save.setObjectName("PrimaryBtn")
         save.clicked.connect(self.accept)
         btns.addWidget(cancel)
@@ -458,6 +458,7 @@ class ComplaintsView(QWidget):
         self.table = QTableWidget(0, 10)
         self.table.setMinimumHeight(420)
         self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels([
             "Complaint ID", "Title / Description", "Category", "Ward",
             "Photo", "Submitted By", "SLA Deadline", "Status", "Assigned To", "Action",
@@ -466,12 +467,15 @@ class ComplaintsView(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.setColumnWidth(0, 118)
-        self.table.setColumnWidth(4, 74)
-        self.table.setColumnWidth(6, 130)
-        self.table.setColumnWidth(7, 118)
-        self.table.setColumnWidth(9, 104)
+        self.table.setColumnWidth(0, 108)
+        self.table.setColumnWidth(2, 98)
+        self.table.setColumnWidth(3, 68)
+        self.table.setColumnWidth(4, 68)
+        self.table.setColumnWidth(5, 140)
+        self.table.setColumnWidth(6, 122)
+        self.table.setColumnWidth(7, 108)
+        self.table.setColumnWidth(8, 112)
+        self.table.setColumnWidth(9, 114)
         root.addWidget(self.table, 1)
 
         # Pagination Footer
@@ -530,10 +534,11 @@ class ComplaintsView(QWidget):
         self.next_btn.setEnabled(end < total)
 
         is_mr = self.translator.lang == "mr"
+        reset_table(self.table)
         self.table.setRowCount(len(rows))
 
         for i, row in enumerate(rows):
-            self.table.setRowHeight(i, 62)
+            self.table.setRowHeight(i, 70)
             self.table.setItem(i, 0, QTableWidgetItem(row["ticket_number"]))
 
             title_txt = row["title_mr"] if (is_mr and row.get("title_mr")) else row["title"]

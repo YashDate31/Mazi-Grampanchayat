@@ -44,7 +44,7 @@ from app.services.ai.base import AIService
 from app.services.pdf_service import PDFReportService
 from app.ui.components.kpi_card import KpiCard
 from app.ui.components.photo_lightbox import PhotoLightbox, pixmap_from_src
-from app.ui.components.smooth_scroll import install_smooth_scrolling, make_page_scroll
+from app.ui.components.smooth_scroll import install_smooth_scrolling, make_page_scroll, reset_table
 
 
 class DocumentPreviewDialog(QDialog):
@@ -359,6 +359,7 @@ class ReportsView(QWidget):
         tbl.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         tbl.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         tbl.setAlternatingRowColors(True)
+        tbl.setShowGrid(False)
         tbl.verticalHeader().setVisible(False)
         tbl.setMinimumHeight(min_h)
         hdr = tbl.horizontalHeader()
@@ -515,6 +516,17 @@ class ReportsView(QWidget):
         self.vault_table = self._configure_table(
             ["Ref No", "Category", "Document / Title", "File Name", "Owner / Citizen", "Ward", "Date", "Status / Hash", "Size", "Actions"]
         )
+        self.vault_table.horizontalHeader().setStretchLastSection(False)
+        self.vault_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.vault_table.setColumnWidth(0, 115)
+        self.vault_table.setColumnWidth(1, 145)
+        self.vault_table.setColumnWidth(3, 155)
+        self.vault_table.setColumnWidth(4, 135)
+        self.vault_table.setColumnWidth(5, 76)
+        self.vault_table.setColumnWidth(6, 95)
+        self.vault_table.setColumnWidth(7, 115)
+        self.vault_table.setColumnWidth(8, 72)
+        self.vault_table.setColumnWidth(9, 178)
         c_lay.addWidget(self.vault_table)
         lay.addWidget(card, 1)
 
@@ -538,7 +550,7 @@ class ReportsView(QWidget):
         self.off_cat.addItems(["All"] + VAULT_CATEGORIES)
         self.off_cat.currentIndexChanged.connect(self._refresh_office_table)
 
-        add_btn = QPushButton("➕ Log & Upload Record")
+        add_btn = QPushButton("➕ Log && Upload Record")
         add_btn.setObjectName("PrimaryBtn")
         add_btn.clicked.connect(self._open_add_office_record)
 
@@ -564,6 +576,16 @@ class ReportsView(QWidget):
         self.office_table = self._configure_table(
             ["Register No", "Date", "Category", "Title / Subject", "Party / Office", "Attachment", "SHA-256", "State", "Actions"]
         )
+        self.office_table.horizontalHeader().setStretchLastSection(False)
+        self.office_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.office_table.setColumnWidth(0, 120)
+        self.office_table.setColumnWidth(1, 95)
+        self.office_table.setColumnWidth(2, 160)
+        self.office_table.setColumnWidth(4, 140)
+        self.office_table.setColumnWidth(5, 135)
+        self.office_table.setColumnWidth(6, 125)
+        self.office_table.setColumnWidth(7, 82)
+        self.office_table.setColumnWidth(8, 178)
         c_lay.addWidget(self.office_table)
         lay.addWidget(card, 1)
 
@@ -613,6 +635,17 @@ class ReportsView(QWidget):
         self.certs_table = self._configure_table(
             ["Kind", "Ref / App No", "Citizen / Applicant", "Document / Dakhla Type", "Docs & Proofs", "Status", "Verifier / Signer", "Hash / QR", "Date", "Preview"]
         )
+        self.certs_table.horizontalHeader().setStretchLastSection(False)
+        self.certs_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.certs_table.setColumnWidth(0, 95)
+        self.certs_table.setColumnWidth(1, 118)
+        self.certs_table.setColumnWidth(2, 155)
+        self.certs_table.setColumnWidth(4, 155)
+        self.certs_table.setColumnWidth(5, 95)
+        self.certs_table.setColumnWidth(6, 125)
+        self.certs_table.setColumnWidth(7, 130)
+        self.certs_table.setColumnWidth(8, 95)
+        self.certs_table.setColumnWidth(9, 118)
         c_lay.addWidget(self.certs_table)
         lay.addWidget(card, 1)
 
@@ -796,6 +829,7 @@ class ReportsView(QWidget):
             self.inv_grid.addWidget(pill, i // 6, i % 6)
 
     def _populate_generic_table(self, tbl: QTableWidget, headers: list[str], rows: list[list[str]]) -> None:
+        reset_table(tbl)
         tbl.setColumnCount(len(headers))
         tbl.setHorizontalHeaderLabels(headers)
         tbl.setRowCount(len(rows))
@@ -810,6 +844,7 @@ class ReportsView(QWidget):
             search=self.vault_search.text(),
         )
         self.vault_count_lbl.setText(f"{len(docs)} documents")
+        reset_table(self.vault_table)
         self.vault_table.setRowCount(len(docs))
         for i, d in enumerate(docs):
             self.vault_table.setRowHeight(i, 44)
@@ -858,6 +893,7 @@ class ReportsView(QWidget):
             category=self.off_cat.currentText(),
             search=self.off_search.text(),
         )
+        reset_table(self.office_table)
         self.office_table.setRowCount(len(rows))
         for i, r in enumerate(rows):
             self.office_table.setRowHeight(i, 44)
@@ -964,6 +1000,7 @@ class ReportsView(QWidget):
 
     def _refresh_certs_table(self) -> None:
         items, table_rows = self._get_certs_esign_rows()
+        reset_table(self.certs_table)
         self.certs_table.setRowCount(len(items))
         for i, (it, row) in enumerate(zip(items, table_rows)):
             self.certs_table.setRowHeight(i, 42)

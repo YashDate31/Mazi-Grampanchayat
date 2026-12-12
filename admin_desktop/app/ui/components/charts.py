@@ -85,7 +85,11 @@ class DonutChartWidget(QWidget):
 
             p.setPen(QColor("#0F172A"))
             p.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
-            p.drawText(QRectF(w - 36, y, 28, 18), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, str(val))
+            if getattr(self, "_show_pct", False) and total > 0:
+                right_txt = f"{round((val / total) * 100)}%"
+            else:
+                right_txt = str(val)
+            p.drawText(QRectF(w - 46, y, 38, 18), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, right_txt)
 
 
 class BarChartWidget(QWidget):
@@ -297,6 +301,7 @@ class CategoryExpenseDonutWidget(DonutChartWidget):
         total_amt = sum(by_cat.values())
         self._center_val_override = f"₹{total_amt/100000:.1f}L" if total_amt > 0 else "₹0"
         self._center_sub_override = "Spent"
+        self._show_pct = True
         self._items = [
             (f"{cat[:14]} (₹{amt/100000:.1f}L)", int(amt), palette[idx % len(palette)])
             for idx, (cat, amt) in enumerate(by_cat.items())
