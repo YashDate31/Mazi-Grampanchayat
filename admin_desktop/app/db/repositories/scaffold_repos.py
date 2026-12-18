@@ -541,7 +541,7 @@ class ScaffoldRepositories:
         )
 
     def load_sms_settings(self, settings: Any) -> None:
-        """Apply persisted SMS adapter & gateway credentials onto AppSettings at startup."""
+        """Apply persisted SMS, LAN Bridge, UPI & PIN settings onto AppSettings at startup."""
         for key, attr in (
             ("sms_adapter", "sms_adapter"),
             ("android_sms_gateway_url", "android_sms_gateway_url"),
@@ -550,13 +550,21 @@ class ScaffoldRepositories:
             ("fast2sms_api_key", "fast2sms_api_key"),
             ("msg91_auth_key", "msg91_auth_key"),
             ("msg91_template_id", "msg91_template_id"),
+            ("portal_base_url", "portal_base_url"),
+            ("office_upi_id", "office_upi_id"),
+            ("admin_pin", "admin_pin"),
         ):
             val = self.get_config(key)
-            if val:
+            if val != "":
                 setattr(settings, attr, val)
+        lan_val = self.get_config("allow_lan_bridge")
+        if lan_val in ("1", "true", "True"):
+            settings.allow_lan_bridge = True
+        elif lan_val in ("0", "false", "False"):
+            settings.allow_lan_bridge = False
 
     def save_sms_settings(self, settings: Any) -> None:
-        """Persist SMS adapter & gateway credentials to SQLite app_config."""
+        """Persist SMS, LAN Bridge, UPI & PIN settings to SQLite app_config."""
         for key, attr in (
             ("sms_adapter", "sms_adapter"),
             ("android_sms_gateway_url", "android_sms_gateway_url"),
@@ -565,8 +573,12 @@ class ScaffoldRepositories:
             ("fast2sms_api_key", "fast2sms_api_key"),
             ("msg91_auth_key", "msg91_auth_key"),
             ("msg91_template_id", "msg91_template_id"),
+            ("portal_base_url", "portal_base_url"),
+            ("office_upi_id", "office_upi_id"),
+            ("admin_pin", "admin_pin"),
         ):
             self.set_config(key, str(getattr(settings, attr, "") or ""))
+        self.set_config("allow_lan_bridge", "1" if getattr(settings, "allow_lan_bridge", False) else "0")
 
     # --- Emergency Services Directory (Live synced to Villager Web) ---
     def list_emergency_services(self, category: str = "All", active_only: bool = False) -> list[dict[str, Any]]:
@@ -715,3 +727,188 @@ class ScaffoldRepositories:
             (status, signed_by_name, official_remarks, signed_doc_data_url, signature_hash, now, req_id),
         )
         return self.db.query_one("SELECT * FROM document_sign_requests WHERE id = ?", (req_id,))
+
+    # --- House & Water Tax Assessments + UPI Receipt Verification ---
+    def list_tax_assessments(self, search: str = "", status: str = "All") -> list[dict[str, Any]]:
+        sql = "SELECT * FROM tax_assessments WHERE 1=1"
+        params: list[Any] = []
+        if status and status != "All":
+            sql += " AND status = ?"
+            params.append(status)
+        if search.strip():
+            q = f"%{search.strip()}%"
+            sql += " AND (property_no LIKE ? OR owner_name LIKE ? OR owner_phone LIKE ? OR utr_ref LIKE ? OR receipt_no LIKE ?)"
+            params.extend([q, q, q, q, q])
+        sql += " ORDER BY CASE status WHEN 'Verification Pending' THEN 0 WHEN 'Unpaid' THEN 1 ELSE 2 END, property_no ASC"
+        return self.db.query_all(sql, tuple(params))
+
+    def create_tax_assessment(self, data: dict[str, Any]) -> dict[str, Any]:
+        tid = str(uuid.uuid4())
+        now = utc_now_iso()
+        cnt = self.db.query_one("SELECT COUNT(*) AS cnt FROM tax_assessments")
+        seq = (int(cnt["cnt"]) if cnt else 0) + 101
+        prop_no = str(data.get("property_no") or "").strip().upper() or f"GP-H-{seq}"
+        self.db.execute(
+            """
+            INSERT INTO tax_assessments (
+                id, property_no, owner_name, owner_phone, ward, house_tax, water_tax,
+                paid_amount, utr_ref, receipt_no, receipt_pdf_data_url, status,
+                financial_year, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, '', '', '', 'Unpaid', ?, ?, ?)
+            """,
+            (
+                tid,
+                prop_no,
+                data["owner_name"].strip(),
+                (data.get("owner_phone") or "").strip(),
+                int(data.get("ward") or 1),
+                float(data.get("house_tax") or 0),
+                float(data.get("water_tax") or 0),
+                data.get("financial_year") or "2026-27",
+                now,
+                now,
+            ),
+        )
+        return self.db.query_one("SELECT * FROM tax_assessments WHERE id = ?", (tid,)) or {}
+
+    def submit_tax_payment_claim(self, tax_id: str, paid_amount: float, utr_ref: str) -> dict[str, Any] | None:
+        now = utc_now_iso()
+        self.db.execute(
+            """
+            UPDATE tax_assessments
+            SET paid_amount = ?, utr_ref = ?, status = 'Verification Pending', updated_at = ?
+            WHERE id = ?
+            """,
+            (float(paid_amount), utr_ref.strip().upper(), now, tax_id),
+        )
+        return self.db.query_one("SELECT * FROM tax_assessments WHERE id = ?", (tax_id,))
+
+    def verify_and_issue_tax_receipt(
+        self,
+        tax_id: str,
+        approved: bool,
+        receipt_no: str = "",
+        receipt_pdf_data_url: str = "",
+    ) -> dict[str, Any] | None:
+        row = self.db.query_one("SELECT * FROM tax_assessments WHERE id = ?", (tax_id,))
+        if not row:
+            return None
+        now = utc_now_iso()
+        if approved:
+            due = float(row["house_tax"]) + float(row["water_tax"])
+            paid = float(row["paid_amount"] or due)
+            if not receipt_no:
+                cnt = self.db.query_one("SELECT COUNT(*) AS cnt FROM tax_assessments WHERE receipt_no != ''")
+                seq = (int(cnt["cnt"]) if cnt else 0) + 1
+                receipt_no = f"RCPT-{datetime.now().year}-{seq:03d}"
+            self.db.execute(
+                """
+                UPDATE tax_assessments
+                SET status = 'Paid', paid_amount = ?, receipt_no = ?, receipt_pdf_data_url = ?, paid_at = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (paid, receipt_no, receipt_pdf_data_url, now, now, tax_id),
+            )
+            # Record official Income entry in Finance Ledger automatically!
+            self.create_finance_tx({
+                "tx_type": "income",
+                "category": "House & Water Tax",
+                "title": f"Tax Receipt {receipt_no} — {row['property_no']} ({row['owner_name']})",
+                "amount": paid,
+                "tx_date": datetime.now().strftime("%Y-%m-%d"),
+                "reference_no": row.get("utr_ref") or receipt_no,
+            })
+        else:
+            self.db.execute(
+                "UPDATE tax_assessments SET status = 'Unpaid', updated_at = ? WHERE id = ?",
+                (now, tax_id),
+            )
+        return self.db.query_one("SELECT * FROM tax_assessments WHERE id = ?", (tax_id,))
+
+    # --- Public Document / Certificate QR Token Verification ---
+    def verify_document_token(self, raw_token: str) -> dict[str, Any] | None:
+        tok = raw_token.strip()
+        if "|" in tok:
+            tok = tok.split("|")[-1].strip()
+        if "#verify=" in tok:
+            tok = tok.split("#verify=", 1)[1].strip()
+        if not tok:
+            return None
+
+        village = self.get_village_profile()
+        gp_label = f"{village.get('village_name_en', 'Awasari Khurd')} ({village.get('village_name_mr', 'अवसरी खुर्द')})"
+
+        cert = self.db.query_one(
+            """
+            SELECT application_no, applicant_name, ward, certificate_type, status, verified_by,
+                   issued_qr_token, signed_at, applied_at
+            FROM certificate_applications
+            WHERE UPPER(issued_qr_token) = UPPER(?) OR UPPER(application_no) = UPPER(?)
+            LIMIT 1
+            """,
+            (tok, tok),
+        )
+        if cert:
+            return {
+                "found": True,
+                "kind": "Official Certificate (दाखला)",
+                "ref_no": cert["application_no"],
+                "title": cert["certificate_type"],
+                "holder_name": cert["applicant_name"],
+                "ward": cert.get("ward") or 1,
+                "status": cert["status"],
+                "verified_by": cert.get("verified_by") or "Pending Verification",
+                "hash_token": cert.get("issued_qr_token") or "—",
+                "issued_at": str(cert.get("signed_at") or cert["applied_at"])[:19].replace("T", " "),
+                "village": gp_label,
+            }
+
+        sig = self.db.query_one(
+            """
+            SELECT request_no, citizen_name, ward, document_title, signatory_role, status,
+                   signed_by_name, signature_hash, updated_at
+            FROM document_sign_requests
+            WHERE UPPER(signature_hash) = UPPER(?) OR UPPER(request_no) = UPPER(?)
+            LIMIT 1
+            """,
+            (tok, tok),
+        )
+        if sig:
+            return {
+                "found": True,
+                "kind": "Digitally Signed Document (E-Sign)",
+                "ref_no": sig["request_no"],
+                "title": sig["document_title"],
+                "holder_name": sig["citizen_name"],
+                "ward": sig.get("ward") or 1,
+                "status": sig["status"],
+                "verified_by": sig.get("signed_by_name") or sig["signatory_role"],
+                "hash_token": sig.get("signature_hash") or "—",
+                "issued_at": str(sig["updated_at"])[:19].replace("T", " "),
+                "village": gp_label,
+            }
+
+        tax = self.db.query_one(
+            """
+            SELECT property_no, owner_name, ward, paid_amount, utr_ref, receipt_no, status, paid_at, updated_at
+            FROM tax_assessments
+            WHERE UPPER(receipt_no) = UPPER(?) OR UPPER(property_no) = UPPER(?)
+            LIMIT 1
+            """,
+            (tok, tok),
+        )
+        if tax:
+            return {
+                "found": True,
+                "kind": "Property & Water Tax Receipt (कर पावती)",
+                "ref_no": tax.get("receipt_no") or tax["property_no"],
+                "title": f"Property {tax['property_no']} — Rs. {float(tax['paid_amount']):,.0f}",
+                "holder_name": tax["owner_name"],
+                "ward": tax.get("ward") or 1,
+                "status": tax["status"],
+                "verified_by": f"Grampanchayat Account Desk (UTR: {tax.get('utr_ref') or 'N/A'})",
+                "hash_token": tax.get("receipt_no") or tax["property_no"],
+                "issued_at": str(tax.get("paid_at") or tax["updated_at"])[:19].replace("T", " "),
+                "village": gp_label,
+            }
+        return None

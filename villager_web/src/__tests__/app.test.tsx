@@ -105,8 +105,35 @@ describe('Mazi Grampanchayat Villager Mobile Web App', () => {
       expect(screen.getByText(/audit vote was recorded/i)).toBeInTheDocument();
     });
 
-    // Open Profile and verify Logout returns to Login screen
+    // Test House & Water Tax UPI payment submission via Services
+    fireEvent.click(screen.getByText('Services'));
+    fireEvent.click(screen.getByText('House & Water Tax Payment (UPI)'));
+    await waitFor(() => {
+      expect(screen.getByText('House & Water Tax Ledger (UPI)')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText(/Pay ₹800 via UPI/));
+    fireEvent.change(screen.getByPlaceholderText(/UPI429810384912/i), {
+      target: { value: 'UTR123456789012' },
+    });
+    fireEvent.click(screen.getByText(/Submit UPI Reference/i));
+    await waitFor(() => {
+      expect(screen.getByText(/UTR123456789012/)).toBeInTheDocument();
+    });
+
+    // Test Public QR Certificate Verification via Services
+    fireEvent.click(screen.getByText('Services'));
+    fireEvent.click(screen.getByText('Verify Certificate / QR Hash'));
+    await waitFor(() => {
+      expect(screen.getByText('Official Document & QR Verification')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('BC2026-046'));
+    await waitFor(() => {
+      expect(screen.getByText(/VERIFIED OFFICIAL RECORD/i)).toBeInTheDocument();
+    });
+
+    // Open Profile, verify Digital Documents Locker & Logout returns to Login screen
     fireEvent.click(screen.getByLabelText('Profile'));
+    expect(screen.getByText('My Digital Documents Locker')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Logout'));
     await waitFor(() => {
       expect(screen.getAllByRole('button', { name: 'Login' }).length).toBeGreaterThan(0);

@@ -49,10 +49,11 @@ def main() -> int:
     scaffold_repo.load_sms_settings(settings)
 
     ai_service = GeminiAIService(settings, complaint_repo, analytics_repo, cloud)
-    start_local_bridge_thread(db, port=8787, ai_service=ai_service)
+    bridge_host = "0.0.0.0" if settings.allow_lan_bridge else "127.0.0.1"
+    start_local_bridge_thread(db, port=8787, ai_service=ai_service, host=bridge_host)
 
     auth_service = AuthService(cloud)
-    login = LoginDialog(auth_service)
+    login = LoginDialog(auth_service, expected_pin=settings.admin_pin)
     if login.exec() != QDialog.DialogCode.Accepted or not login.session:
         db.close()
         return 0

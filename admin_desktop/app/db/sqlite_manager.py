@@ -329,6 +329,25 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS tax_assessments (
+    id TEXT PRIMARY KEY,
+    property_no TEXT NOT NULL UNIQUE,
+    owner_name TEXT NOT NULL,
+    owner_phone TEXT DEFAULT '',
+    ward INTEGER NOT NULL DEFAULT 1,
+    house_tax REAL NOT NULL DEFAULT 0,
+    water_tax REAL NOT NULL DEFAULT 0,
+    paid_amount REAL NOT NULL DEFAULT 0,
+    utr_ref TEXT DEFAULT '',
+    receipt_no TEXT DEFAULT '',
+    receipt_pdf_data_url TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Unpaid',
+    financial_year TEXT NOT NULL DEFAULT '2026-27',
+    paid_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sync_queue (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     entity_type TEXT NOT NULL,

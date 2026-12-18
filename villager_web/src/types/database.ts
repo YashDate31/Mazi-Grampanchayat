@@ -235,6 +235,37 @@ export interface CitizenAccount {
   rejection_reason?: string;
 }
 
+export interface TaxAssessment {
+  id: string;
+  property_no: string;
+  owner_name: string;
+  owner_phone: string;
+  ward: number;
+  house_tax: number;
+  water_tax: number;
+  paid_amount: number;
+  utr_ref?: string;
+  receipt_no?: string;
+  receipt_pdf_data_url?: string;
+  status: 'Unpaid' | 'Verification Pending' | 'Paid';
+  financial_year: string;
+  paid_at?: string;
+}
+
+export interface VerificationRecord {
+  found: boolean;
+  kind: string;
+  ref_no: string;
+  title: string;
+  holder_name: string;
+  ward: number;
+  status: string;
+  verified_by: string;
+  hash_token: string;
+  issued_at: string;
+  village: string;
+}
+
 export type AppRoute =
   | 'home'
   | 'services'
@@ -245,6 +276,8 @@ export type AppRoute =
   | 'certificates'
   | 'emergency'
   | 'signing'
+  | 'tax'
+  | 'verify'
   | 'notices'
   | 'sabha'
   | 'waste';

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QTabBar,
+    QTabBar, 
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,

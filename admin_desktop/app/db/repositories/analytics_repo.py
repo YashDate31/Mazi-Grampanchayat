@@ -76,10 +76,13 @@ class AnalyticsRepository:
         cit = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM citizen_accounts") or {}
         emg = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM emergency_services") or {}
         sig = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM document_sign_requests") or {}
+        tax = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM tax_assessments") or {}
+        vlt = self.db.query_one("SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), '') AS m FROM panchayat_records_vault") or {}
         return (
             f"{c.get('n', 0)}:{c.get('m', '')}|{cert.get('n', 0)}:{cert.get('m', '')}|"
             f"{wrk.get('m', '')}|{utl.get('m', '')}|{cit.get('n', 0)}:{cit.get('m', '')}|"
-            f"{emg.get('n', 0)}:{emg.get('m', '')}|{sig.get('n', 0)}:{sig.get('m', '')}"
+            f"{emg.get('n', 0)}:{emg.get('m', '')}|{sig.get('n', 0)}:{sig.get('m', '')}|"
+            f"{tax.get('n', 0)}:{tax.get('m', '')}|{vlt.get('n', 0)}:{vlt.get('m', '')}"
         )
 
     # --- Read-Only Tools for Admin AI Copilot ---

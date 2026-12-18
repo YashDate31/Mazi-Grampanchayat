@@ -99,18 +99,18 @@ class MainWindow(QMainWindow):
         self.views: dict[str, QWidget] = {
             "dashboard": DashboardView(self.analytics_repo, self.scaffold_repo, translator, session, self._navigate),
             "complaints": ComplaintsView(self.complaint_repo, ai_service, sms_service, translator, session, self.show_toast, self._on_data_changed),
-            "certificates": CertificatesView(self.scaffold_repo, sms_service, self.show_toast, self._on_data_changed, pdf_service, session),
-            "doc_signing": DocSigningView(self.scaffold_repo, pdf_service, sms_service, session, self.show_toast, self._on_data_changed),
-            "emergency": EmergencyView(self.scaffold_repo, self.show_toast, self._on_data_changed),
+            "certificates": CertificatesView(self.scaffold_repo, sms_service, self.show_toast, self._on_data_changed, pdf_service, session, translator),
+            "doc_signing": DocSigningView(self.scaffold_repo, pdf_service, sms_service, session, self.show_toast, self._on_data_changed, translator),
+            "emergency": EmergencyView(self.scaffold_repo, self.show_toast, self._on_data_changed, translator),
             "schemes": SchemesView(self.scheme_repo, translator, self.show_toast, self._on_data_changed, sms_service),
-            "finance": FinanceView(self.scaffold_repo, self.show_toast, self._on_data_changed),
+            "finance": FinanceView(self.scaffold_repo, self.show_toast, self._on_data_changed, pdf_service, translator),
             "works": WorksView(self.work_repo, translator, self.show_toast, self._on_data_changed),
-            "waste": WasteView(self.scaffold_repo, self.show_toast),
-            "sabha": GramSabhaView(self.scaffold_repo, self.show_toast, self._on_data_changed),
+            "waste": WasteView(self.scaffold_repo, self.show_toast, translator),
+            "sabha": GramSabhaView(self.scaffold_repo, self.show_toast, self._on_data_changed, translator),
             "notices": NoticesView(self.notice_repo, ai_service, sms_service, translator, self.show_toast, self._on_data_changed),
-            "reports": ReportsView(self.analytics_repo, self.complaint_repo, self.work_repo, self.scaffold_repo, ai_service, pdf_service, self.show_toast),
-            "users": UsersView(self.scaffold_repo, self.show_toast),
-            "settings": SettingsView(settings, db, self.scaffold_repo, ai_service, sms_service, self.run_sync, self.show_toast),
+            "reports": ReportsView(self.analytics_repo, self.complaint_repo, self.work_repo, self.scaffold_repo, ai_service, pdf_service, self.show_toast, translator),
+            "users": UsersView(self.scaffold_repo, self.show_toast, translator),
+            "settings": SettingsView(settings, db, self.scaffold_repo, ai_service, sms_service, self.run_sync, self.show_toast, translator),
         }
         for widget in self.views.values():
             self.stack.addWidget(widget)

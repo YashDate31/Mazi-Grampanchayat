@@ -511,4 +511,72 @@ def test_all_12_modules_and_ui_shell(tmp_path: Path) -> None:
     rep_view.aud_dataset.setCurrentIndex(1)  # Citizens
     rep_view.close()
 
+    # 15. Phase 1: Tax Assessments + UPI Verification + Tax Receipt PDF + QR Verify API + Pin & Marathi i18n
+    from PySide6.QtPdf import QPdfDocument
+    from app.ui.views.phase2_views import CertificatesView, FinanceView
+
+    seeded_taxes = scaffold_repo.list_tax_assessments()
+    assert len(seeded_taxes) >= 5
+    new_tax = scaffold_repo.create_tax_assessment({
+        "property_no": "GP-H-999",
+        "owner_name": "Phase1 Taxpayer",
+        "owner_phone": "+91 9822001122",
+        "ward": 2,
+        "house_tax": 500,
+        "water_tax": 250,
+    })
+    assert new_tax["status"] == "Unpaid"
+
+    upi_res = client.post(
+        f"/api/tax/{new_tax['id']}/submit-upi",
+        json={"paid_amount": 750, "utr_ref": "UPI202699887766"},
+    )
+    assert upi_res.status_code == 200 and upi_res.json()["status"] == "Verification Pending"
+
+    tax_pdf_path, tax_pdf_b64, _ = pdf.generate_tax_receipt_pdf(
+        village=vp,
+        tax_row={**upi_res.json(), "receipt_no": "TAX2026-999"},
+        issued_by="Gram Sevak",
+        portal_base_url="http://localhost:5173",
+        output_path=tmp_path / "tax_receipt.pdf",
+    )
+    assert tax_pdf_path.exists() and tax_pdf_b64.startswith("data:application/pdf;base64,")
+    tax_doc = QPdfDocument()
+    assert tax_doc.load(str(tax_pdf_path)) == QPdfDocument.Error.None_
+    assert tax_doc.pageCount() == 1
+    tax_doc.close()
+
+    verified_tax = scaffold_repo.verify_and_issue_tax_receipt(
+        new_tax["id"],
+        approved=True,
+        receipt_no="TAX2026-999",
+        receipt_pdf_data_url=tax_pdf_b64,
+    )
+    assert verified_tax and verified_tax["status"] == "Paid"
+    assert any(
+        tx["reference_no"] == "UPI202699887766" and "TAX2026-999" in tx["title"]
+        for tx in scaffold_repo.list_finance(tx_type="Income")
+    )
+
+    # Public Verification endpoint checks
+    assert client.get("/api/verify/TAX2026-999").json()["found"] is True
+    cert_app_no = scaffold_repo.list_certificates()[0]["application_no"]
+    assert client.get(f"/api/verify/{cert_app_no}").json()["found"] is True
+    assert client.get("/api/verify/NON_EXISTENT_HASH_999").status_code == 404
+    assert client.post("/api/ai/transcribe", json={"audio_b64": "", "lang": "mr"}).status_code == 400
+
+    # Role PIN LoginDialog + Runtime Marathi Translator on Phase 2 Views
+    pin_dlg = LoginDialog(auth, expected_pin="4321")
+    assert hasattr(pin_dlg, "pin_in")
+    pin_dlg.close()
+
+    tr = Translator("en")
+    fin_view = FinanceView(scaffold_repo, lambda *_: None, lambda: None, pdf_service=pdf, translator=tr)
+    cert_view = CertificatesView(scaffold_repo, sms, lambda *_: None, lambda: None, pdf_service=pdf, translator=tr)
+    assert fin_view.tabs.count() == 2
+    tr.set_language("mr")
+    assert tr.tr("finance_title") != "finance_title"
+    fin_view.close()
+    cert_view.close()
+
     db.close()

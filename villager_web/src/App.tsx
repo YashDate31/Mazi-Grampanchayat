@@ -18,6 +18,7 @@ import {
   WorksFinancePage,
 } from './pages/SecondaryPages';
 import { ServicesPage } from './pages/ServicesPage';
+import { TaxPaymentPage, VerifyPage } from './pages/VerifyAndTaxPages';
 import { getCitizenProfile, loadVillageSnapshot, type VillageSnapshot } from './services/dataService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 import type { AppRoute, CitizenAccount } from './types/database';
@@ -27,9 +28,16 @@ const VillagerAppInner: React.FC = () => {
   const [authUser, setAuthUser] = useState<CitizenAccount | null>(null);
   const initialWorkMatch =
     typeof window !== 'undefined' ? window.location.hash.match(/#work=([^&]+)/) : null;
-  const [route, setRoute] = useState<AppRoute>(initialWorkMatch ? 'works' : 'home');
+  const initialVerifyMatch =
+    typeof window !== 'undefined' ? window.location.hash.match(/#verify=([^&]+)/) : null;
+  const [route, setRoute] = useState<AppRoute>(
+    initialVerifyMatch ? 'verify' : initialWorkMatch ? 'works' : 'home'
+  );
   const [qrWorkId, setQrWorkId] = useState<string | null>(
     initialWorkMatch ? decodeURIComponent(initialWorkMatch[1]) : null
+  );
+  const [verifyToken, setVerifyToken] = useState<string | null>(
+    initialVerifyMatch ? decodeURIComponent(initialVerifyMatch[1]) : null
   );
   const [searchSeed, setSearchSeed] = useState('');
   const [mitraOpen, setMitraOpen] = useState(false);
@@ -39,6 +47,12 @@ const VillagerAppInner: React.FC = () => {
 
   useEffect(() => {
     const onHashChange = () => {
+      const vm = window.location.hash.match(/#verify=([^&]+)/);
+      if (vm) {
+        setVerifyToken(decodeURIComponent(vm[1]));
+        setRoute('verify');
+        return;
+      }
       const m = window.location.hash.match(/#work=([^&]+)/);
       if (m) {
         setQrWorkId(decodeURIComponent(m[1]));
@@ -123,6 +137,22 @@ const VillagerAppInner: React.FC = () => {
   }
 
   const villageName = lang === 'mr' ? snapshot.village.village_name_mr : snapshot.village.village_name_en;
+
+  // Public QR Verification works directly without blocking login
+  if (!authUser && route === 'verify') {
+    return (
+      <div className="min-h-screen bg-surface pb-10">
+        <VerifyPage
+          initialToken={verifyToken}
+          onBack={() => {
+            if (typeof window !== 'undefined') window.location.hash = '';
+            setVerifyToken(null);
+            setRoute('home');
+          }}
+        />
+      </div>
+    );
+  }
 
   if (!authUser) {
     const talDist =
@@ -240,13 +270,44 @@ const VillagerAppInner: React.FC = () => {
       {route === 'notices' && <NoticesPage notices={snapshot.notices} />}
       {route === 'sabha' && <GramSabhaPage meetings={snapshot.sabha} />}
       {route === 'waste' && <WastePage schedules={snapshot.waste} />}
+      {route === 'tax' && (
+        <TaxPaymentPage
+          assessments={snapshot.tax_assessments || []}
+          officeUpiId={snapshot.office_upi_id || 'grampanchayat.awasari@sbi'}
+          villageName={villageName}
+          onUpdated={(updated) =>
+            setSnapshot((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    tax_assessments: (prev.tax_assessments || []).map((t) =>
+                      t.id === updated.id ? updated : t
+                    ),
+                  }
+                : prev
+            )
+          }
+          onVerifyReceipt={(tok) => {
+            setVerifyToken(tok);
+            setRoute('verify');
+          }}
+        />
+      )}
+      {route === 'verify' && <VerifyPage initialToken={verifyToken} />}
       {route === 'profile' && (
         <ProfilePage
           myComplaintsCount={myComplaintsCount}
           myCertificatesCount={myCertsCount}
+          certificates={snapshot.certificates}
+          signRequests={snapshot.sign_requests}
+          taxAssessments={snapshot.tax_assessments}
           connectionMode={snapshot.connectionMode}
           loggedInUser={authUser}
           onLogout={() => setAuthUser(null)}
+          onVerifyToken={(tok) => {
+            setVerifyToken(tok);
+            setRoute('verify');
+          }}
         />
       )}
 

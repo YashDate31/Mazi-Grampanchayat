@@ -424,6 +424,7 @@ class PDFReportService:
         signer_role: str = "Gram Sevak / Sarpanch",
         signature_b64: str = "",
         output_path: Path | None = None,
+        portal_base_url: str = "http://localhost:5173",
     ) -> tuple[Path, str, str]:
         """Generate an official digitally signed bilingual Maharashtra Grampanchayat Dakhla PDF."""
         EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -434,8 +435,9 @@ class PDFReportService:
             f"{app_no}|{cert_app['applicant_name']}|{cert_app['certificate_type']}|{signed_by}|{issued_at}".encode("utf-8")
         ).hexdigest()[:16].upper()
 
+        base_url = portal_base_url.rstrip("/") or "http://localhost:5173"
         qr_uri = _qr_data_url(
-            f"MaziGP-Verify|{app_no}|{cert_app['applicant_name']}|{cert_app['certificate_type']}|{sig_hash}",
+            f"{base_url}/#verify={sig_hash}",
             box_size=7,
         )
         crest_uri = _crest_data_url(84)
@@ -818,3 +820,92 @@ class PDFReportService:
         </body></html>
         """
         return _render_html_to_pdf(body, out, add_ornamental_border=True, fit_one_page=False)
+
+    def generate_tax_receipt_pdf(
+        self,
+        village: dict[str, Any],
+        tax_row: dict[str, Any],
+        issued_by: str = "Gram Sevak",
+        portal_base_url: str = "http://localhost:5173",
+        output_path: Path | str | None = None,
+    ) -> tuple[Path, str, str]:
+        """Generate an official bilingual House & Water Tax Receipt PDF (नमुना ९/१० पावती)."""
+        EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        rcpt_no = str(tax_row.get("receipt_no") or tax_row["property_no"]).replace("/", "-")
+        out = Path(output_path) if output_path else (EXPORTS_DIR / f"TaxReceipt_{rcpt_no}.pdf")
+        issued_at = datetime.now().strftime("%d-%m-%Y %I:%M %p")
+        base_url = portal_base_url.rstrip("/") or "http://localhost:5173"
+        qr_uri = _qr_data_url(f"{base_url}/#verify={rcpt_no}", box_size=7)
+        crest_uri = _crest_data_url(72)
+
+        v_en = _esc(village.get("village_name_en", "Awasari Khurd"))
+        v_mr = _esc(village.get("village_name_mr", "अवसरी खुर्द"))
+        tal_mr = _esc(village.get("taluka_mr", "आंबेगाव"))
+        dist_mr = _esc(village.get("district_mr", "पुणे"))
+
+        h_tax = float(tax_row.get("house_tax") or 0)
+        w_tax = float(tax_row.get("water_tax") or 0)
+        paid = float(tax_row.get("paid_amount") or (h_tax + w_tax))
+
+        body = f"""
+        <html><body style="font-family: 'Nirmala UI', 'Segoe UI', sans-serif; color:#0F172A; margin:0; padding:0;">
+          <table width="100%" cellspacing="0" cellpadding="4" style="border-bottom:2px solid #065F46; margin-bottom:10px;">
+            <tr>
+              <td width="76" align="center"><img src="{crest_uri}" width="64" height="64"/></td>
+              <td align="center">
+                <div style="font-size:9pt; color:#475569; font-weight:600;">महाराष्ट्र ग्रामपंचायत कर व फी नियम, १९६० • नमुना क्र. ९/१०</div>
+                <div style="font-size:16pt; font-weight:700; color:#065F46;">ग्रामपंचायत कार्यालय, {v_mr} ({v_en})</div>
+                <div style="font-size:10pt; color:#334155;">ता. {tal_mr}, जि. {dist_mr}</div>
+              </td>
+              <td width="76"></td>
+            </tr>
+          </table>
+
+          <table width="100%" cellspacing="0" cellpadding="8" style="background:#ECFDF5; border:1.5px solid #065F46; margin-bottom:12px;">
+            <tr><td align="center">
+              <div style="font-size:13pt; font-weight:700; color:#065F46;">घरपट्टी व पाणीपट्टी कर भरणा पावती (TAX PAYMENT RECEIPT)</div>
+              <div style="font-size:8.8pt; color:#334155;">आर्थिक वर्ष / FY {_esc(tax_row.get('financial_year', '2026-27'))}</div>
+            </td></tr>
+          </table>
+
+          <table width="100%" cellspacing="0" cellpadding="7" border="1" style="border-collapse:collapse; border-color:#CBD5E1; font-size:9.5pt; margin-bottom:12px;">
+            <tr>
+              <td width="24%" style="background:#F0FDF4; font-weight:700;">पावती क्र. / Receipt No</td><td width="26%"><b>{_esc(rcpt_no)}</b></td>
+              <td width="22%" style="background:#F0FDF4; font-weight:700;">दिनांक / Date</td><td width="28%">{_esc(issued_at)}</td>
+            </tr>
+            <tr>
+              <td style="background:#F0FDF4; font-weight:700;">मालमत्ता क्र. / House No</td><td><b>{_esc(tax_row['property_no'])}</b></td>
+              <td style="background:#F0FDF4; font-weight:700;">प्रभाग / Ward</td><td>वॉर्ड क्र. {_esc(tax_row.get('ward', 1))}</td>
+            </tr>
+            <tr>
+              <td style="background:#F0FDF4; font-weight:700;">खातेदार / Owner Name</td><td colspan="3"><b>{_esc(tax_row['owner_name'])}</b> ({_esc(tax_row.get('owner_phone') or '-')})</td>
+            </tr>
+          </table>
+
+          <table width="100%" cellspacing="0" cellpadding="7" border="1" style="border-collapse:collapse; border-color:#CBD5E1; font-size:9.5pt; margin-bottom:14px;">
+            <tr style="background:#065F46; color:#FFFFFF; font-weight:700;">
+              <td>कराचा तपशील / Tax Head</td><td align="right" width="32%">रक्कम / Amount (INR)</td>
+            </tr>
+            <tr><td>घरपट्टी (House / Property Tax)</td><td align="right">Rs. {h_tax:,.2f}</td></tr>
+            <tr><td>पाणीपट्टी (Drinking Water Tax)</td><td align="right">Rs. {w_tax:,.2f}</td></tr>
+            <tr style="background:#FEF3C7; font-weight:700;">
+              <td>एकूण जमा रक्कम (Total Paid via UPI Ref: {_esc(tax_row.get('utr_ref') or 'Cash')})</td>
+              <td align="right">Rs. {paid:,.2f}</td>
+            </tr>
+          </table>
+
+          <table width="100%" cellspacing="0" cellpadding="9" style="border:1.5px solid #065F46; background:#F8FAFC;">
+            <tr>
+              <td width="102" align="center"><img src="{qr_uri}" width="86" height="86"/><div style="font-size:7pt;color:#475569;">Scan to Verify</div></td>
+              <td valign="middle" style="padding-left:10px;">
+                <div style="font-size:9.5pt; font-weight:700; color:#065F46;">✓ PAID &amp; DIGITALLY VERIFIED</div>
+                <div style="font-size:9pt; margin-top:2px;">Verified By: <b>{_esc(issued_by)}</b> — Gram Sevak / Tax Clerk</div>
+                <div style="font-size:8pt; color:#475569; margin-top:3px;">Receipt Token: <b>{_esc(rcpt_no)}</b> | Timestamp: {_esc(issued_at)}</div>
+              </td>
+            </tr>
+          </table>
+        </body></html>
+        """
+        _render_html_to_pdf(body, out, add_ornamental_border=True, fit_one_page=True)
+        pdf_b64 = "data:application/pdf;base64," + base64.b64encode(out.read_bytes()).decode("ascii")
+        return out, pdf_b64, rcpt_no

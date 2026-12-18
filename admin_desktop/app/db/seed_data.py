@@ -257,12 +257,37 @@ def _seed_sign_requests(db: SQLiteManager) -> None:
     )
 
 
+def _seed_tax_assessments(db: SQLiteManager) -> None:
+    existing = db.query_one("SELECT COUNT(*) AS cnt FROM tax_assessments")
+    if existing and int(existing["cnt"]) > 0:
+        return
+    now = _iso(days_offset=-10)
+    rows = [
+        (str(uuid.uuid4()), "GP-H-101", "अनिल पाटील (Anil Patil)", "+91 9876543210", 3, 850.0, 450.0, 1300.0, "UPI4120987612", "RCPT-2026-001", "", "Paid", "2026-27", now, now, now),
+        (str(uuid.uuid4()), "GP-H-102", "सुनिता पवार (Sunita Pawar)", "+91 8765432109", 4, 650.0, 450.0, 0.0, "", "", "", "Unpaid", "2026-27", None, now, now),
+        (str(uuid.uuid4()), "GP-H-103", "गणेश शिंदे (Ganesh Shinde)", "+91 7878787878", 5, 1100.0, 450.0, 0.0, "", "", "", "Unpaid", "2026-27", None, now, now),
+        (str(uuid.uuid4()), "GP-H-104", "Yash Vijay Date", "+91 9527266485", 1, 950.0, 450.0, 1400.0, "UPI4120991122", "RCPT-2026-002", "", "Paid", "2026-27", now, now, now),
+        (str(uuid.uuid4()), "GP-H-105", "संतोष काळे (Santosh Kale)", "+91 9823445566", 4, 720.0, 450.0, 0.0, "", "", "", "Unpaid", "2026-27", None, now, now),
+    ]
+    db.executemany(
+        """
+        INSERT INTO tax_assessments (
+            id, property_no, owner_name, owner_phone, ward, house_tax, water_tax,
+            paid_amount, utr_ref, receipt_no, receipt_pdf_data_url, status,
+            financial_year, paid_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        rows,
+    )
+
+
 def seed_if_empty(db: SQLiteManager) -> None:
     """Populate realistic Maharashtra village data on first run."""
     _seed_utilities(db)
     _seed_citizen_accounts(db)
     _seed_emergency_services(db)
     _seed_sign_requests(db)
+    _seed_tax_assessments(db)
     existing = db.query_one("SELECT COUNT(*) AS cnt FROM complaints")
     if existing and int(existing["cnt"]) > 0:
         return

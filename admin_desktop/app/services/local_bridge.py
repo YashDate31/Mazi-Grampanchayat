@@ -56,6 +56,17 @@ class WebChatIn(BaseModel):
     history: list[dict[str, str]] = []
 
 
+class VoiceTranscribeIn(BaseModel):
+    audio_b64: str
+    mime_type: str = "audio/webm"
+    lang: str = "mr"
+
+
+class TaxPayUpiIn(BaseModel):
+    paid_amount: float
+    utr_ref: str
+
+
 class WebCertIn(BaseModel):
     applicant_name: str
     applicant_phone: str
@@ -144,6 +155,8 @@ def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) ->
         utilities = scaffold_repo.list_utilities()
         emergency_services = scaffold_repo.list_emergency_services(active_only=True)
         sign_requests = scaffold_repo.list_sign_requests()
+        tax_assessments = scaffold_repo.list_tax_assessments()
+        office_upi_id = scaffold_repo.get_config("office_upi_id", "grampanchayat.awasari@sbi")
 
         return {
             "village": village,
@@ -158,6 +171,8 @@ def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) ->
             "utilities": utilities,
             "emergency_services": emergency_services,
             "sign_requests": sign_requests,
+            "tax_assessments": tax_assessments,
+            "office_upi_id": office_upi_id,
         }
 
     @app.post("/api/ai/triage")
@@ -176,6 +191,39 @@ def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) ->
         else:
             ans = ai.ask_copilot(payload.query, lang=payload.lang).answer_text
         return {"reply": ans, "provider": ai.provider_name}
+
+    @app.post("/api/ai/transcribe")
+    def transcribe_voice(payload: VoiceTranscribeIn) -> dict[str, Any]:
+        import base64 as _b64
+
+        raw_b64 = payload.audio_b64.split(",", 1)[-1].strip()
+        try:
+            audio_bytes = _b64.b64decode(raw_b64)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid base64 audio payload") from exc
+        if not audio_bytes:
+            raise HTTPException(status_code=400, detail="Audio payload is empty")
+        ext = "wav" if "wav" in payload.mime_type else ("m4a" if "mp4" in payload.mime_type else "webm")
+        text = ""
+        if hasattr(ai, "transcribe_audio"):
+            text = ai.transcribe_audio(audio_bytes, filename=f"voice.{ext}", language=payload.lang)  # type: ignore[attr-defined]
+        return {"text": text, "model": "whisper-large-v3-turbo" if text else "unavailable"}
+
+    @app.get("/api/verify/{token}")
+    def verify_token(token: str) -> dict[str, Any]:
+        res = scaffold_repo.verify_document_token(token)
+        if not res:
+            raise HTTPException(status_code=404, detail="Certificate / Hash token not found in official records.")
+        return res
+
+    @app.post("/api/tax/{tax_id}/submit-upi")
+    def submit_tax_upi(tax_id: str, payload: TaxPayUpiIn) -> dict[str, Any]:
+        if not payload.utr_ref.strip():
+            raise HTTPException(status_code=400, detail="UPI UTR reference number is required.")
+        updated = scaffold_repo.submit_tax_payment_claim(tax_id, payload.paid_amount, payload.utr_ref)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Tax assessment record not found.")
+        return updated
 
     @app.post("/api/complaints")
     def create_complaint(payload: WebComplaintIn) -> dict[str, Any]:
@@ -294,6 +342,7 @@ def start_local_bridge_thread(
     db: SQLiteManager,
     port: int = 8787,
     ai_service: AIService | None = None,
+    host: str = "127.0.0.1",
 ) -> threading.Thread | None:
     """Start Uvicorn in a daemon thread; silently skips if port is already bound."""
     import socket
@@ -305,7 +354,7 @@ def start_local_bridge_thread(
     import uvicorn
 
     bridge_app = create_bridge_app(db, ai_service=ai_service)
-    config = uvicorn.Config(bridge_app, host="127.0.0.1", port=port, log_level="warning")
+    config = uvicorn.Config(bridge_app, host=host, port=port, log_level="warning")
     server = uvicorn.Server(config)
 
     thread = threading.Thread(target=server.run, daemon=True, name="MaziGPLocalBridge")

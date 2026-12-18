@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 from app.config import EXPORTS_DIR
 from app.db.models import UserSession
 from app.db.repositories.scaffold_repos import ScaffoldRepositories
+from app.i18n.translator import Translator
 from app.services.pdf_service import PDFReportService
 from app.services.sms.sms_service import SMSService
 from app.ui.components.kpi_card import KpiCard
@@ -454,6 +455,7 @@ class DocSigningView(QWidget):
         session: UserSession,
         notify_cb: Callable[[str, str], None],
         on_data_changed: Callable[[], None],
+        translator: Translator | None = None,
     ) -> None:
         super().__init__()
         self.repo = repo
@@ -462,21 +464,22 @@ class DocSigningView(QWidget):
         self.session = session
         self.notify_cb = notify_cb
         self.on_data_changed = on_data_changed
+        self.translator = translator
         self._status_filter = "All"
 
         root = make_page_scroll(self)
-        crumb = QLabel("🏠 Dashboard  ›  Digital Document Signing Desk")
-        crumb.setObjectName("Breadcrumb")
-        root.addWidget(crumb)
+        self.crumb_lbl = QLabel("🏠 Dashboard  ›  Digital Document Signing Desk")
+        self.crumb_lbl.setObjectName("Breadcrumb")
+        root.addWidget(self.crumb_lbl)
 
         hdr = QHBoxLayout()
         hdr_col = QVBoxLayout()
-        title = QLabel("Digital Document Signing Desk (E-Sign)")
-        title.setObjectName("PageTitle")
-        sub = QLabel("Open citizen attachments directly, draw Sarpanch / Gram Sevak / Talathi signature on them, & return signed files")
-        sub.setObjectName("PageSubtitle")
-        hdr_col.addWidget(title)
-        hdr_col.addWidget(sub)
+        self.title_lbl = QLabel("Digital Document Signing Desk (E-Sign)")
+        self.title_lbl.setObjectName("PageTitle")
+        self.sub_lbl = QLabel("Open citizen attachments directly, draw Sarpanch / Gram Sevak / Talathi signature on them, & return signed files")
+        self.sub_lbl.setObjectName("PageSubtitle")
+        hdr_col.addWidget(self.title_lbl)
+        hdr_col.addWidget(self.sub_lbl)
         hdr.addLayout(hdr_col, 1)
 
         ref_btn = QPushButton("🔄 Refresh")
@@ -484,14 +487,23 @@ class DocSigningView(QWidget):
         ref_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         ref_btn.clicked.connect(self.refresh)
 
-        new_btn = QPushButton("+ New E-Sign Document")
-        new_btn.setObjectName("PrimaryBtn")
-        new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        new_btn.clicked.connect(self._create_offline_request)
+        self.new_btn = QPushButton("+ New E-Sign Document")
+        self.new_btn.setObjectName("PrimaryBtn")
+        self.new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.new_btn.clicked.connect(self._create_offline_request)
 
         hdr.addWidget(ref_btn)
-        hdr.addWidget(new_btn)
+        hdr.addWidget(self.new_btn)
         root.addLayout(hdr)
+        if self.translator:
+            tr = self.translator
+            def _retranslate(_lang: str = "") -> None:
+                self.crumb_lbl.setText(tr.tr("doc_signing_crumb"))
+                self.title_lbl.setText(tr.tr("doc_signing_title"))
+                self.sub_lbl.setText(tr.tr("doc_signing_subtitle"))
+                self.new_btn.setText(tr.tr("doc_signing_add"))
+            tr.language_changed.connect(_retranslate)
+            _retranslate()
 
         kpi_row = QHBoxLayout()
         self.kpi_total = KpiCard("Total Requests", "0", "", "#0F172A", "doc_signing", "#F8FAFC")

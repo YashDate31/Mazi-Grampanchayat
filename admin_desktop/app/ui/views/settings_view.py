@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from io import BytesIO
+import socket
 from typing import Callable
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QDialog,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -23,6 +28,7 @@ from PySide6.QtWidgets import (
 from app.config import AppSettings
 from app.db.repositories.scaffold_repos import ScaffoldRepositories
 from app.db.sqlite_manager import SQLiteManager
+from app.i18n.translator import Translator
 from app.services.ai.base import AIService
 from app.services.sms.sms_service import SMSService
 from app.ui.components.smooth_scroll import SmoothScrollArea
@@ -38,6 +44,7 @@ class SettingsView(QWidget):
         sms_service: SMSService,
         sync_cb: Callable[[], None],
         notify_cb: Callable[[str, str], None],
+        translator: Translator | None = None,
     ) -> None:
         super().__init__()
         self.settings = settings
@@ -47,6 +54,7 @@ class SettingsView(QWidget):
         self.sms_service = sms_service
         self.sync_cb = sync_cb
         self.notify_cb = notify_cb
+        self.translator = translator
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -61,16 +69,24 @@ class SettingsView(QWidget):
         root.setSpacing(12)
         scroll.setWidget(container)
 
-        crumb = QLabel("🏠 Dashboard  ›  Settings")
-        crumb.setObjectName("Breadcrumb")
-        root.addWidget(crumb)
+        self.crumb_lbl = QLabel("🏠 Dashboard  ›  Settings")
+        self.crumb_lbl.setObjectName("Breadcrumb")
+        root.addWidget(self.crumb_lbl)
 
-        t = QLabel("Settings & System Controls (₹0 Budget Stack)")
-        t.setObjectName("PageTitle")
-        s = QLabel("Configure Village Profile, SMS Adapter (Mock / Android Wi-Fi Gateway), AI Engine & SQLite Sync")
-        s.setObjectName("PageSubtitle")
-        root.addWidget(t)
-        root.addWidget(s)
+        self.title_lbl = QLabel("Settings & System Controls (₹0 Budget Stack)")
+        self.title_lbl.setObjectName("PageTitle")
+        self.sub_lbl = QLabel("Configure Village Profile, SMS Adapter (Mock / Android Wi-Fi Gateway), AI Engine & SQLite Sync")
+        self.sub_lbl.setObjectName("PageSubtitle")
+        root.addWidget(self.title_lbl)
+        root.addWidget(self.sub_lbl)
+        if self.translator:
+            tr = self.translator
+            def _retranslate(_lang: str = "") -> None:
+                self.crumb_lbl.setText(tr.tr("settings_crumb"))
+                self.title_lbl.setText(tr.tr("settings_title"))
+                self.sub_lbl.setText(tr.tr("settings_subtitle"))
+            tr.language_changed.connect(_retranslate)
+            _retranslate()
 
         top_row = QHBoxLayout()
         top_row.setSpacing(14)
@@ -122,6 +138,15 @@ class SettingsView(QWidget):
         self.gw_token.setPlaceholderText("Traccar Local Service Token")
         self.test_phone = QLineEdit(self.settings.sms_test_phone or "+91")
         self.test_phone.setPlaceholderText("10-digit or +91 phone for Test SMS")
+        self.portal_url = QLineEdit(self.settings.portal_base_url)
+        self.portal_url.setPlaceholderText("http://localhost:5173")
+        self.upi_id = QLineEdit(self.settings.office_upi_id)
+        self.upi_id.setPlaceholderText("grampanchayat@sbi")
+        self.admin_pin = QLineEdit(self.settings.admin_pin)
+        self.admin_pin.setEchoMode(QLineEdit.EchoMode.Password)
+        self.admin_pin.setPlaceholderText("Leave empty to disable Login PIN")
+        self.lan_check = QCheckBox("Allow Phone Wi-Fi Bridge (0.0.0.0:8787 on next launch)")
+        self.lan_check.setChecked(bool(self.settings.allow_lan_bridge))
 
         sys_form.addRow("AI Provider:", QLabel(self.ai_service.provider_name))
         sys_form.addRow("Supabase Cloud:", QLabel("Configured" if self.settings.has_supabase else "Local Live Bridge (http://127.0.0.1:8787)"))
@@ -129,22 +154,30 @@ class SettingsView(QWidget):
         sys_form.addRow("Gateway URL:", self.gw_url)
         sys_form.addRow("Gateway Token:", self.gw_token)
         sys_form.addRow("Test Phone:", self.test_phone)
+        sys_form.addRow("Portal URL:", self.portal_url)
+        sys_form.addRow("Office UPI ID:", self.upi_id)
+        sys_form.addRow("Office PIN:", self.admin_pin)
+        sys_form.addRow("Phone Wi-Fi:", self.lan_check)
         sys_form.addRow("Sync Queue:", self.sync_info)
         sys_lay.addLayout(sys_form)
 
         btn_row = QHBoxLayout()
-        save_sms = QPushButton("💾 Save SMS Config")
+        save_sms = QPushButton("💾 Save Config")
         save_sms.setObjectName("PrimaryBtn")
         save_sms.clicked.connect(self._save_sms_config)
         sync_btn = QPushButton("🔄 Force Sync")
         sync_btn.setObjectName("SecondaryBtn")
         sync_btn.clicked.connect(self.sync_cb)
-        test_sms = QPushButton("📲 Test SMS Adapter")
+        test_sms = QPushButton("📲 Test SMS")
         test_sms.setObjectName("SecondaryBtn")
         test_sms.clicked.connect(self._test_sms)
+        qr_btn = QPushButton("📱 Phone Demo QR")
+        qr_btn.setObjectName("SecondaryBtn")
+        qr_btn.clicked.connect(self._show_phone_demo_qr)
         btn_row.addWidget(save_sms)
         btn_row.addWidget(sync_btn)
         btn_row.addWidget(test_sms)
+        btn_row.addWidget(qr_btn)
         sys_lay.addLayout(btn_row)
         top_row.addWidget(sys_card, 1)
 
@@ -217,6 +250,10 @@ class SettingsView(QWidget):
         self.settings.android_sms_gateway_url = self.gw_url.text().strip()
         self.settings.android_sms_gateway_token = self.gw_token.text().strip()
         self.settings.sms_test_phone = self.test_phone.text().strip()
+        self.settings.portal_base_url = self.portal_url.text().strip() or "http://localhost:5173"
+        self.settings.office_upi_id = self.upi_id.text().strip() or "grampanchayat.awasari@sbi"
+        self.settings.admin_pin = self.admin_pin.text().strip()
+        self.settings.allow_lan_bridge = self.lan_check.isChecked()
         mode = self.sms_combo.currentData()
         self.sms_service.set_adapter(mode)
         self.scaffold_repo.save_sms_settings(self.settings)
@@ -224,9 +261,48 @@ class SettingsView(QWidget):
     def _save_sms_config(self) -> None:
         self._apply_sms_settings()
         self.notify_cb(
-            f"SMS configuration saved ('{self.sms_service.active_adapter_name}'). It will stay active after restarts.",
+            f"Configuration saved ('{self.sms_service.active_adapter_name}'). Restart app if LAN Wi-Fi setting changed.",
             "success",
         )
+
+    def _show_phone_demo_qr(self) -> None:
+        self._apply_sms_settings()
+        lan_ip = "127.0.0.1"
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("8.8.8.8", 80))
+            lan_ip = s.getsockname()[0]
+            s.close()
+        except Exception:
+            pass
+        lan_portal = f"http://{lan_ip}:5173/"
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Phone Wi-Fi Live Demo QR")
+        dlg.setMinimumWidth(360)
+        lay = QVBoxLayout(dlg)
+        lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl = QLabel(f"<b>Open Villager Portal on Phone (Same Wi-Fi)</b><br/>{lan_portal}<br/>Bridge: http://{lan_ip}:8787")
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(lbl)
+        try:
+            import qrcode
+            qr = qrcode.make(lan_portal)
+            buf = BytesIO()
+            qr.save(buf, format="PNG")
+            pix = QPixmap()
+            pix.loadFromData(buf.getvalue(), "PNG")
+            qr_lbl = QLabel()
+            qr_lbl.setPixmap(pix.scaled(220, 220, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            qr_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lay.addWidget(qr_lbl)
+        except Exception:
+            lay.addWidget(QLabel("(Install qrcode package to preview QR image)"))
+        note = QLabel("Tip: Enable 'Allow Phone Wi-Fi Bridge' above & run Vite with --host.")
+        note.setWordWrap(True)
+        note.setStyleSheet("font-size: 11px; color: #64748B;")
+        note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(note)
+        dlg.exec()
 
     def _change_sms(self) -> None:
         self._apply_sms_settings()

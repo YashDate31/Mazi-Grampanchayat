@@ -40,6 +40,7 @@ from app.db.repositories.complaint_repo import ComplaintRepository
 from app.db.repositories.records_repo import VAULT_CATEGORIES, RecordsRepository, _decode_data_url
 from app.db.repositories.scaffold_repos import ScaffoldRepositories
 from app.db.repositories.work_repo import WorkRepository
+from app.i18n.translator import Translator
 from app.services.ai.base import AIService
 from app.services.pdf_service import PDFReportService
 from app.ui.components.kpi_card import KpiCard
@@ -285,6 +286,7 @@ class ReportsView(QWidget):
         ai_service: AIService,
         pdf_service: PDFReportService,
         notify_cb: Callable[[str, str], None],
+        translator: Translator | None = None,
     ) -> None:
         super().__init__()
         self.analytics_repo = analytics_repo
@@ -295,29 +297,40 @@ class ReportsView(QWidget):
         self.ai_service = ai_service
         self.pdf_service = pdf_service
         self.notify_cb = notify_cb
+        self.translator = translator
         self._last_brief: dict[str, Any] | None = None
         self._last_snapshot: dict[str, Any] | None = None
 
         root = make_page_scroll(self)
 
-        crumb = QLabel("🏠 Dashboard  ›  Reports & Official Record Room (दप्तरखाना)")
-        crumb.setObjectName("Breadcrumb")
-        root.addWidget(crumb)
+        self.crumb_lbl = QLabel("🏠 Dashboard  ›  Reports & Official Record Room (दप्तरखाना)")
+        self.crumb_lbl.setObjectName("Breadcrumb")
+        root.addWidget(self.crumb_lbl)
 
         hdr = QHBoxLayout()
         col = QVBoxLayout()
-        t = QLabel("Reports, Categorized Registers & Digital Record Room")
-        t.setObjectName("PageTitle")
-        s = QLabel("Complete zero-loss archive of every document, photo, register, SMS, transaction & minor office log.")
-        s.setObjectName("PageSubtitle")
-        col.addWidget(t)
-        col.addWidget(s)
+        self.title_lbl = QLabel("Reports, Categorized Registers & Digital Record Room")
+        self.title_lbl.setObjectName("PageTitle")
+        self.sub_lbl = QLabel("Complete zero-loss archive of every document, photo, register, SMS, transaction & minor office log.")
+        self.sub_lbl.setObjectName("PageSubtitle")
+        col.addWidget(self.title_lbl)
+        col.addWidget(self.sub_lbl)
         hdr.addLayout(col, 1)
 
-        backup_btn = QPushButton("📦 Full Backup (.ZIP)")
+        self.backup_btn = QPushButton("📦 Full Backup (.ZIP)")
+        backup_btn = self.backup_btn
         backup_btn.setObjectName("PrimaryBtn")
         backup_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         backup_btn.clicked.connect(self._create_full_backup)
+        if self.translator:
+            tr = self.translator
+            def _retranslate(_lang: str = "") -> None:
+                self.crumb_lbl.setText(tr.tr("reports_crumb"))
+                self.title_lbl.setText(tr.tr("reports_title"))
+                self.sub_lbl.setText(tr.tr("reports_subtitle"))
+                self.backup_btn.setText(tr.tr("reports_backup"))
+            tr.language_changed.connect(_retranslate)
+            _retranslate()
 
         add_doc_btn = QPushButton("📥 + Upload Office Record")
         add_doc_btn.setObjectName("SecondaryBtn")

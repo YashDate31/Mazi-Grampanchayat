@@ -480,6 +480,25 @@ class RecordsRepository:
                 "src": f_url,
             })
 
+        # 6b. Issued House & Water Tax Receipt PDFs
+        for r in self.db.query_all("SELECT * FROM tax_assessments ORDER BY property_no ASC"):
+            rec_url = str(r.get("receipt_pdf_data_url") or "")
+            if rec_url:
+                raw, _ = _decode_data_url(rec_url)
+                docs.append({
+                    "category": "Issued Tax Receipts",
+                    "ref_no": r.get("receipt_no") or r["property_no"],
+                    "title": f"House/Water Tax Receipt ({r['property_no']})",
+                    "file_name": f"TaxReceipt_{r.get('receipt_no') or r['property_no']}.pdf",
+                    "owner_name": r["owner_name"],
+                    "ward": f"Ward {r.get('ward') or 1}",
+                    "date": str(r.get("paid_at") or r["updated_at"])[:10],
+                    "sha_or_status": r.get("utr_ref") or r["status"],
+                    "size_label": _fmt_size(raw),
+                    "mime_hint": "pdf",
+                    "src": rec_url,
+                })
+
         # 7. Saved Disk Exports (PDFs, CSVs, Backup ZIPs in exports/)
         if EXPORTS_DIR.exists():
             for fp in sorted(EXPORTS_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
@@ -537,6 +556,7 @@ class RecordsRepository:
             "utility_status",
             "panchayat_records_vault",
             "audit_logs",
+            "tax_assessments",
             "sync_queue",
         ]
         by_table: dict[str, int] = {}
@@ -622,6 +642,7 @@ class RecordsRepository:
                 ("17_office_register_vault.csv", "SELECT * FROM panchayat_records_vault ORDER BY created_at DESC", {"file_data_url"}),
                 ("18_audit_logs.csv", "SELECT * FROM audit_logs ORDER BY created_at DESC", None),
                 ("19_sync_queue.csv", "SELECT * FROM sync_queue ORDER BY id DESC", None),
+                ("20_tax_assessments.csv", "SELECT * FROM tax_assessments ORDER BY property_no ASC", {"receipt_pdf_data_url"}),
             ]
             for fname, query, skip in csv_specs:
                 rows = self.db.query_all(query)
@@ -637,6 +658,7 @@ class RecordsRepository:
                 "Work Site Photos": "documents/06_Works_Photos",
                 "Citizen Photos": "documents/07_Citizen_Photos",
                 "Office Register Uploads": "documents/08_Office_Register_Uploads",
+                "Issued Tax Receipts": "documents/09_Tax_Receipts",
             }
             used_names: set[str] = set()
             for idx, d in enumerate(self.gather_all_documents()):

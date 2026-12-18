@@ -3,10 +3,17 @@ import { useLanguage } from '../context/LanguageContext';
 import {
   createCitizenComplaint,
   getCitizenProfile,
+  transcribeVoiceAudio,
   triageVoiceComplaint,
   type AITriageResult,
 } from '../services/dataService';
-import { isVoiceInputSupported, speakText, startVoiceInput } from '../services/voiceService';
+import {
+  isVoiceInputSupported,
+  isWhisperRecordingSupported,
+  speakText,
+  startAudioRecording,
+  startVoiceInput,
+} from '../services/voiceService';
 import type { Complaint, LangCode } from '../types/database';
 
 interface VoiceComplaintModalProps {
@@ -22,6 +29,7 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
   const [voiceLang, setVoiceLang] = useState<LangCode>('mr');
   const [transcript, setTranscript] = useState('');
   const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [triage, setTriage] = useState<AITriageResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -33,6 +41,7 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
       stopRef.current?.();
       stopRef.current = null;
       setListening(false);
+      setTranscribing(false);
     }
   }, [open]);
 
@@ -51,6 +60,55 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
     setError('');
     setListening(true);
     latestTextRef.current = '';
+
+    // Prefer Groq Whisper high-accuracy Marathi STT via MediaRecorder
+    if (isWhisperRecordingSupported()) {
+      stopRef.current = startAudioRecording(
+        async (audioB64, mimeType) => {
+          stopRef.current = null;
+          setListening(false);
+          setTranscribing(true);
+          try {
+            const res = await transcribeVoiceAudio(audioB64, mimeType, voiceLang);
+            const cleanText = res.text.trim();
+            if (cleanText) {
+              setTranscript(cleanText);
+              const aiRes = await triageVoiceComplaint(cleanText);
+              setTriage(aiRes);
+            } else {
+              setError(lang === 'mr' ? 'आवाज स्पष्ट ऐकू आला नाही. पुन्हा प्रयत्न करा.' : 'Could not hear clearly. Please try again.');
+            }
+          } catch (err) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : lang === 'mr'
+                  ? 'Whisper सर्व्हर उपलब्ध नाही. कृपया खाली टाइप करा.'
+                  : 'Whisper transcription unavailable. Please type your complaint below.'
+            );
+          } finally {
+            setTranscribing(false);
+          }
+        },
+        (errCode) => {
+          stopRef.current = null;
+          setListening(false);
+          setTranscribing(false);
+          if (errCode === 'not-allowed') {
+            setError(
+              lang === 'mr'
+                ? 'माइकची परवानगी नाकारली आहे. ब्राउझर सेटिंगमधून Microphone Allow करा.'
+                : 'Microphone permission denied. Allow microphone access in browser settings.'
+            );
+          } else {
+            setError(lang === 'mr' ? 'माइक रेकॉर्डिंग त्रुटी. कृपया पुन्हा प्रयत्न करा.' : 'Microphone error. Please try again.');
+          }
+        }
+      );
+      return;
+    }
+
+    // Fallback to browser Web Speech API
     stopRef.current = startVoiceInput(
       voiceLang,
       (txt) => {
@@ -162,29 +220,42 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
 
           <button
             type="button"
-            disabled={!voiceSupported}
+            disabled={!voiceSupported || transcribing}
             onClick={handleToggleListen}
             className={`w-20 h-20 rounded-full flex flex-col items-center justify-center shadow-md transition-transform active:scale-95 ${
               listening
                 ? 'bg-error text-white animate-pulse'
-                : voiceSupported
-                  ? 'bg-primary text-on-primary'
-                  : 'bg-surface border border-outline text-muted'
+                : transcribing
+                  ? 'bg-amber-600 text-white'
+                  : voiceSupported
+                    ? 'bg-primary text-on-primary'
+                    : 'bg-surface border border-outline text-muted'
             }`}
           >
             <span className="material-symbols-outlined text-[32px]">
-              {listening ? 'stop' : 'mic'}
+              {transcribing ? 'hourglass_top' : listening ? 'stop' : 'mic'}
             </span>
             <span className="text-[10px] font-bold">
-              {listening
+              {transcribing
                 ? voiceLang === 'mr'
-                  ? 'थांबा (Stop)'
-                  : 'Stop'
-                : voiceLang === 'mr'
-                  ? 'मराठी बोला'
-                  : 'Speak'}
+                  ? 'रूपांतरण...'
+                  : 'Transcribing'
+                : listening
+                  ? voiceLang === 'mr'
+                    ? 'थांबा (Stop)'
+                    : 'Stop'
+                  : voiceLang === 'mr'
+                    ? 'मराठी बोला'
+                    : 'Speak'}
             </span>
           </button>
+          {transcribing && (
+            <p className="text-[11px] text-primary font-semibold text-center">
+              {voiceLang === 'mr'
+                ? '⏳ Groq Whisper AI तुमचा आवाज अचूक मराठीत लिहीत आहे...'
+                : '⏳ Transcribing your audio with Whisper AI...'}
+            </p>
+          )}
           {!voiceSupported && (
             <p className="text-[11px] text-muted text-center">
               {lang === 'mr'

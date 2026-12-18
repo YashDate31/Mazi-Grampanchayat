@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from app.db.models import UserSession
 from app.db.repositories.scaffold_repos import ScaffoldRepositories
+from app.i18n.translator import Translator
 from app.services.pdf_service import PDFReportService
 from app.services.sms.sms_service import SMSService
 from app.ui.components.charts import CategoryExpenseDonutWidget, FinanceTrendChartWidget
@@ -45,18 +46,26 @@ from app.ui.components.status_badge import badge_cell
 from app.ui.views.doc_signing_view import SignaturePadWidget
 
 
-def _crumb_and_header(crumb_text: str, title: str, subtitle: str, btn_text: str | None = None, btn_cb=None) -> tuple[QVBoxLayout, QPushButton | None]:
+def _crumb_and_header(
+    crumb_text: str,
+    title: str,
+    subtitle: str,
+    btn_text: str | None = None,
+    btn_cb=None,
+    translator: Translator | None = None,
+    keys: tuple[str, str, str, str | None] | None = None,
+) -> tuple[QVBoxLayout, QPushButton | None]:
     wrap = QVBoxLayout()
     wrap.setSpacing(6)
-    crumb = QLabel(crumb_text)
+    crumb = QLabel(translator.tr(keys[0]) if (translator and keys) else crumb_text)
     crumb.setObjectName("Breadcrumb")
     wrap.addWidget(crumb)
 
     hdr = QHBoxLayout()
     col = QVBoxLayout()
-    t = QLabel(title)
+    t = QLabel(translator.tr(keys[1]) if (translator and keys) else title)
     t.setObjectName("PageTitle")
-    s = QLabel(subtitle)
+    s = QLabel(translator.tr(keys[2]) if (translator and keys) else subtitle)
     s.setObjectName("PageSubtitle")
     col.addWidget(t)
     col.addWidget(s)
@@ -64,12 +73,20 @@ def _crumb_and_header(crumb_text: str, title: str, subtitle: str, btn_text: str 
 
     btn = None
     if btn_text and btn_cb:
-        btn = QPushButton(btn_text)
+        btn = QPushButton(translator.tr(keys[3]) if (translator and keys and keys[3]) else btn_text)
         btn.setObjectName("PrimaryBtn")
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.clicked.connect(btn_cb)
         hdr.addWidget(btn)
     wrap.addLayout(hdr)
+    if translator and keys:
+        def _retranslate(_lang: str = "") -> None:
+            crumb.setText(translator.tr(keys[0]))
+            t.setText(translator.tr(keys[1]))
+            s.setText(translator.tr(keys[2]))
+            if btn and keys[3]:
+                btn.setText(translator.tr(keys[3]))
+        translator.language_changed.connect(_retranslate)
     return wrap, btn
 
 
@@ -249,6 +266,7 @@ class CertificatesView(QWidget):
         on_data_changed: Callable[[], None],
         pdf_service: PDFReportService | None = None,
         session: UserSession | None = None,
+        translator: Translator | None = None,
     ) -> None:
         super().__init__()
         self.repo = repo
@@ -257,6 +275,7 @@ class CertificatesView(QWidget):
         self.on_data_changed = on_data_changed
         self.pdf_service = pdf_service or PDFReportService()
         self.session = session
+        self.translator = translator
         self._status_filter = "All"
 
         root = make_page_scroll(self)
@@ -266,6 +285,8 @@ class CertificatesView(QWidget):
             "Verify villager uploaded documents, apply Sarpanch / Gram Sevak e-sign, and issue official PDF certificates",
             "+ New Application",
             self._new_app,
+            translator=translator,
+            keys=("certificates_crumb", "certificates_title", "certificates_subtitle", "certificates_add"),
         )
         root.addLayout(hdr_lay)
 
@@ -366,6 +387,8 @@ class CertificatesView(QWidget):
         signer_name = self.session.full_name if self.session else "Grampanchayat Official"
         if dlg.decision == "Approved":
             village = self.repo.get_village_profile()
+            saved = self.repo.load_sms_settings()
+            portal_url = str(saved.get("portal_base_url") or "http://localhost:5173")
             cert_for_pdf = {**cert_row, "uploaded_docs": dlg.updated_docs(), "remarks": remarks}
             _, pdf_b64, sig_hash = self.pdf_service.generate_official_certificate_pdf(
                 village=village,
@@ -373,6 +396,7 @@ class CertificatesView(QWidget):
                 signed_by=signer_name,
                 signer_role=dlg.authority_combo.currentText(),
                 signature_b64=dlg.sig_pad.to_data_url(),
+                portal_base_url=portal_url,
             )
             row = self.repo.verify_and_issue_certificate(
                 cert_row["id"],
@@ -472,20 +496,86 @@ class NewFinanceTxDialog(QDialog):
         }
 
 
+class NewTaxAssessmentDialog(QDialog):
+    """Modal to add a property/water tax assessment row (Namuna 9)."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Add House & Water Tax Assessment")
+        self.setMinimumWidth(420)
+        root = QVBoxLayout(self)
+        form = QFormLayout()
+        self.prop_no = QLineEdit()
+        self.prop_no.setPlaceholderText("e.g. GP-H-106")
+        self.owner = QLineEdit()
+        self.phone = QLineEdit("+91")
+        self.ward = QSpinBox()
+        self.ward.setRange(1, 10)
+        self.house_tax = QDoubleSpinBox()
+        self.house_tax.setRange(0, 100000)
+        self.house_tax.setValue(450)
+        self.water_tax = QDoubleSpinBox()
+        self.water_tax.setRange(0, 100000)
+        self.water_tax.setValue(300)
+        self.fy = QLineEdit("2026-27")
+        form.addRow("Property No *:", self.prop_no)
+        form.addRow("Owner Name *:", self.owner)
+        form.addRow("Phone:", self.phone)
+        form.addRow("Ward:", self.ward)
+        form.addRow("House Tax (₹):", self.house_tax)
+        form.addRow("Water Tax (₹):", self.water_tax)
+        form.addRow("Financial Year:", self.fy)
+        root.addLayout(form)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        ok = QPushButton("Save Assessment")
+        ok.setObjectName("PrimaryBtn")
+        ok.clicked.connect(self._save)
+        btns.addWidget(ok)
+        root.addLayout(btns)
+
+    def _save(self) -> None:
+        if not self.prop_no.text().strip() or not self.owner.text().strip():
+            QMessageBox.warning(self, "Required", "Property No and Owner Name are required.")
+            return
+        self.accept()
+
+    def get_data(self) -> dict[str, Any]:
+        return {
+            "property_no": self.prop_no.text().strip(),
+            "owner_name": self.owner.text().strip(),
+            "owner_phone": self.phone.text().strip(),
+            "ward": self.ward.value(),
+            "house_tax": self.house_tax.value(),
+            "water_tax": self.water_tax.value(),
+            "financial_year": self.fy.text().strip() or "2026-27",
+        }
+
+
 class FinanceView(QWidget):
-    def __init__(self, repo: ScaffoldRepositories, notify_cb: Callable[[str, str], None], on_data_changed: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        repo: ScaffoldRepositories,
+        notify_cb: Callable[[str, str], None],
+        on_data_changed: Callable[[], None],
+        pdf_service: PDFReportService | None = None,
+        translator: Translator | None = None,
+    ) -> None:
         super().__init__()
         self.repo = repo
         self.notify_cb = notify_cb
         self.on_data_changed = on_data_changed
+        self.pdf_service = pdf_service or PDFReportService()
 
         root = make_page_scroll(self)
         hdr_lay, _ = _crumb_and_header(
             "🏠 Dashboard  ›  Financial Management",
             "Financial Overview & Transparency Ledger",
-            "Track funds, expenses, and budget allocation (published to Villager Transparency Board)",
+            "Track funds, expenses, House/Water tax assessments (Namuna 9/10) & UPI collection",
             "+ Add Transaction",
             self._add_tx,
+            translator=translator,
+            keys=("finance_crumb", "finance_title", "finance_subtitle", "finance_add"),
         )
         root.addLayout(hdr_lay)
 
@@ -493,9 +583,19 @@ class FinanceView(QWidget):
         self.kpi_rec = KpiCard("Total Funds Received", "₹0", "", "#16A34A", "finance", "#F0FDF4")
         self.kpi_exp = KpiCard("Total Expenses", "₹0", "", "#DC2626", "finance", "#FFF5F5")
         self.kpi_bal = KpiCard("Available Balance", "₹0", "", "#2563EB", "finance", "#F0F9FF")
-        for c in (self.kpi_rec, self.kpi_exp, self.kpi_bal):
+        self.kpi_tax = KpiCard("Tax Dues / Pending", "₹0", "", "#D97706", "finance", "#FFFBEB")
+        for c in (self.kpi_rec, self.kpi_exp, self.kpi_bal, self.kpi_tax):
             kpi_row.addWidget(c, 1)
         root.addLayout(kpi_row)
+
+        self.tabs = QTabWidget()
+        self.tabs.tabBar().setExpanding(False)
+
+        # Tab 1: Budget & Transparency Ledger
+        ledger_tab = QWidget()
+        ledger_lay = QVBoxLayout(ledger_tab)
+        ledger_lay.setContentsMargins(6, 10, 6, 6)
+        ledger_lay.setSpacing(10)
 
         charts_row = QHBoxLayout()
         charts_row.setSpacing(12)
@@ -514,7 +614,7 @@ class FinanceView(QWidget):
         c2_l.addWidget(self.cat_donut)
         charts_row.addWidget(c1, 1)
         charts_row.addWidget(c2, 1)
-        root.addLayout(charts_row)
+        ledger_lay.addLayout(charts_row)
 
         f_row = QHBoxLayout()
         self.type_combo = QComboBox()
@@ -523,10 +623,10 @@ class FinanceView(QWidget):
         f_row.addWidget(QLabel("Filter Type:"))
         f_row.addWidget(self.type_combo)
         f_row.addStretch(1)
-        root.addLayout(f_row)
+        ledger_lay.addLayout(f_row)
 
         self.table = QTableWidget(0, 6)
-        self.table.setMinimumHeight(340)
+        self.table.setMinimumHeight(320)
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
         self.table.setHorizontalHeaderLabels(["Date", "Type", "Category", "Description", "Reference", "Amount"])
@@ -538,7 +638,48 @@ class FinanceView(QWidget):
         self.table.setColumnWidth(2, 145)
         self.table.setColumnWidth(4, 140)
         self.table.setColumnWidth(5, 125)
-        root.addWidget(self.table)
+        ledger_lay.addWidget(self.table)
+        self.tabs.addTab(ledger_tab, "📊 Budget && Ledger")
+
+        # Tab 2: House & Water Tax (Namuna 9/10 + UPI Verification)
+        tax_tab = QWidget()
+        tax_lay = QVBoxLayout(tax_tab)
+        tax_lay.setContentsMargins(6, 10, 6, 6)
+        tax_lay.setSpacing(10)
+
+        t_bar = QHBoxLayout()
+        self.tax_search = QLineEdit()
+        self.tax_search.setPlaceholderText("Search Property No (GP-H-101) or Owner Name...")
+        self.tax_search.textChanged.connect(self.refresh)
+        self.tax_status = QComboBox()
+        self.tax_status.addItems(["All", "Unpaid", "Verification Pending", "Paid"])
+        self.tax_status.currentTextChanged.connect(self.refresh)
+        add_tax_btn = QPushButton("+ Add Property Tax")
+        add_tax_btn.setObjectName("PrimaryBtn")
+        add_tax_btn.clicked.connect(self._add_tax_assessment)
+        t_bar.addWidget(self.tax_search, 2)
+        t_bar.addWidget(self.tax_status, 1)
+        t_bar.addWidget(add_tax_btn)
+        tax_lay.addLayout(t_bar)
+
+        self.tax_table = QTableWidget(0, 7)
+        self.tax_table.setMinimumHeight(380)
+        self.tax_table.setShowGrid(False)
+        self.tax_table.setAlternatingRowColors(True)
+        self.tax_table.setHorizontalHeaderLabels(["Property No", "Owner", "Ward", "House + Water", "UTR / Receipt", "Status", "Action"])
+        self.tax_table.verticalHeader().setVisible(False)
+        self.tax_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tax_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.tax_table.setColumnWidth(0, 110)
+        self.tax_table.setColumnWidth(2, 70)
+        self.tax_table.setColumnWidth(3, 145)
+        self.tax_table.setColumnWidth(4, 170)
+        self.tax_table.setColumnWidth(5, 145)
+        self.tax_table.setColumnWidth(6, 175)
+        tax_lay.addWidget(self.tax_table)
+        self.tabs.addTab(tax_tab, "🏠 House && Water Tax (UPI)")
+
+        root.addWidget(self.tabs)
         self.refresh()
 
     def refresh(self) -> None:
@@ -548,6 +689,11 @@ class FinanceView(QWidget):
         self.kpi_rec.update_data("Total Funds Received", f"₹{rec/100000:.2f} L", "FY 2026-27")
         self.kpi_exp.update_data("Total Expenses", f"₹{exp/100000:.2f} L", "Audited vouchers")
         self.kpi_bal.update_data("Available Balance", f"₹{(rec-exp)/100000:.2f} L", "Publicly visible")
+
+        all_tax = self.repo.list_tax_assessments()
+        unpaid_total = sum(float(t["house_tax"]) + float(t["water_tax"]) for t in all_tax if t["status"] != "Paid")
+        pending_cnt = sum(1 for t in all_tax if t["status"] == "Verification Pending")
+        self.kpi_tax.update_data("Tax Dues / Pending", f"₹{unpaid_total:,.0f}", f"{pending_cnt} UPI claim(s) to verify")
 
         self.trend_chart.plot(all_rows)
         self.cat_donut.plot(all_rows)
@@ -565,6 +711,42 @@ class FinanceView(QWidget):
             self.table.setItem(i, 4, QTableWidgetItem(r["reference_no"]))
             self.table.setItem(i, 5, QTableWidgetItem(f"₹{float(r['amount']):,.0f}"))
 
+        t_rows = self.repo.list_tax_assessments(
+            search=self.tax_search.text().strip(),
+            status=self.tax_status.currentText(),
+        )
+        reset_table(self.tax_table)
+        self.tax_table.setRowCount(len(t_rows))
+        for i, t in enumerate(t_rows):
+            self.tax_table.setRowHeight(i, 50)
+            total_due = float(t["house_tax"]) + float(t["water_tax"])
+            self.tax_table.setItem(i, 0, QTableWidgetItem(t["property_no"]))
+            self.tax_table.setItem(i, 1, QTableWidgetItem(f"{t['owner_name']}\n{t.get('owner_phone', '')}"))
+            self.tax_table.setItem(i, 2, QTableWidgetItem(f"Ward {t['ward']}"))
+            self.tax_table.setItem(i, 3, QTableWidgetItem(f"₹{total_due:,.0f}\n(H:₹{t['house_tax']:.0f} W:₹{t['water_tax']:.0f})"))
+            ref_txt = t.get("receipt_no") or t.get("utr_ref") or "—"
+            self.tax_table.setItem(i, 4, QTableWidgetItem(ref_txt))
+            st_map = {
+                "Paid": "Approved",
+                "Verification Pending": "In Progress",
+                "Unpaid": "Pending",
+            }
+            self.tax_table.setCellWidget(i, 5, badge_cell(t["status"], st_map.get(t["status"], t["status"])))
+            act_btn = QPushButton()
+            if t["status"] == "Verification Pending":
+                act_btn.setText("✅ Verify && Receipt")
+                act_btn.setObjectName("PrimaryBtn")
+                act_btn.clicked.connect(lambda _=False, row=t: self._verify_and_issue_tax(row))
+            elif t["status"] == "Unpaid":
+                act_btn.setText("💵 Collect && Receipt")
+                act_btn.setObjectName("SecondaryBtn")
+                act_btn.clicked.connect(lambda _=False, row=t: self._collect_and_issue_tax(row))
+            else:
+                act_btn.setText("📄 Open Receipt")
+                act_btn.setObjectName("SecondaryBtn")
+                act_btn.clicked.connect(lambda _=False, row=t: self._open_tax_receipt(row))
+            self.tax_table.setCellWidget(i, 6, act_btn)
+
     def _add_tx(self) -> None:
         dlg = NewFinanceTxDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
@@ -572,6 +754,60 @@ class FinanceView(QWidget):
             self.refresh()
             self.on_data_changed()
             self.notify_cb("Financial transaction recorded & synced.", "success")
+
+    def _add_tax_assessment(self) -> None:
+        dlg = NewTaxAssessmentDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.repo.create_tax_assessment(dlg.get_data())
+            self.refresh()
+            self.on_data_changed()
+            self.notify_cb("Property & Water tax assessment added.", "success")
+
+    def _issue_tax_receipt_pdf(self, row: dict[str, Any], receipt_no: str) -> tuple[Path, str]:
+        village = self.repo.get_village_profile()
+        saved = self.repo.load_sms_settings()
+        portal_url = str(saved.get("portal_base_url") or "http://localhost:5173")
+        updated_row = {**row, "receipt_no": receipt_no}
+        out_path, _, _ = self.pdf_service.generate_tax_receipt_pdf(
+            village=village,
+            tax_row=updated_row,
+            issued_by="Gram Sevak / Clerk",
+            portal_base_url=portal_url,
+        )
+        data_url = f"data:application/pdf;base64,{base64.b64encode(out_path.read_bytes()).decode('ascii')}"
+        return out_path, data_url
+
+    def _verify_and_issue_tax(self, row: dict[str, Any]) -> None:
+        receipt_no = f"TAX2026-{datetime.now().strftime('%m%d%H%M')}"
+        out_path, data_url = self._issue_tax_receipt_pdf(row, receipt_no)
+        self.repo.verify_and_issue_tax_receipt(row["id"], approved=True, receipt_no=receipt_no, receipt_pdf_data_url=data_url)
+        self.refresh()
+        self.on_data_changed()
+        self.notify_cb(f"Tax Receipt {receipt_no} verified & issued ({out_path.name}).", "success")
+
+    def _collect_and_issue_tax(self, row: dict[str, Any]) -> None:
+        total_due = float(row["house_tax"]) + float(row["water_tax"])
+        utr, ok = QInputDialog.getText(
+            self,
+            "Record Tax Payment",
+            f"Collect ₹{total_due:,.0f} for {row['property_no']} ({row['owner_name']}).\nEnter Cash Receipt Ref / UPI UTR:",
+            text=f"CASH-{datetime.now().strftime('%H%M%S')}",
+        )
+        if not ok or not utr.strip():
+            return
+        self.repo.submit_tax_payment_claim(row["id"], total_due, utr.strip())
+        refreshed = next((r for r in self.repo.list_tax_assessments() if r["id"] == row["id"]), row)
+        self._verify_and_issue_tax(refreshed)
+
+    def _open_tax_receipt(self, row: dict[str, Any]) -> None:
+        import os
+        receipt_no = row.get("receipt_no") or f"TAX2026-{row['property_no']}"
+        out_path, _ = self._issue_tax_receipt_pdf(row, receipt_no)
+        try:
+            os.startfile(str(out_path))  # type: ignore[attr-defined]
+        except Exception:
+            pass
+        self.notify_cb(f"Tax Receipt ready: {out_path}", "info")
 
 
 # ============================================================================
@@ -625,7 +861,12 @@ class NewWasteRouteDialog(QDialog):
 
 
 class WasteView(QWidget):
-    def __init__(self, repo: ScaffoldRepositories, notify_cb: Callable[[str, str], None]) -> None:
+    def __init__(
+        self,
+        repo: ScaffoldRepositories,
+        notify_cb: Callable[[str, str], None],
+        translator: Translator | None = None,
+    ) -> None:
         super().__init__()
         self.repo = repo
         self.notify_cb = notify_cb
@@ -636,6 +877,8 @@ class WasteView(QWidget):
             "Manage daily ward-wise collection routes, workers, and Ghanta Gadi vehicles",
             "+ Add Schedule",
             self._add_route,
+            translator=translator,
+            keys=("waste_crumb", "waste_title", "waste_subtitle", "waste_add"),
         )
         root.addLayout(hdr_lay)
 
@@ -784,7 +1027,13 @@ class CompleteSabhaDialog(QDialog):
 
 
 class GramSabhaView(QWidget):
-    def __init__(self, repo: ScaffoldRepositories, notify_cb: Callable[[str, str], None], on_data_changed: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        repo: ScaffoldRepositories,
+        notify_cb: Callable[[str, str], None],
+        on_data_changed: Callable[[], None],
+        translator: Translator | None = None,
+    ) -> None:
         super().__init__()
         self.repo = repo
         self.notify_cb = notify_cb
@@ -800,6 +1049,8 @@ class GramSabhaView(QWidget):
             "Manage upcoming meetings, agendas, attendance, and published citizen resolutions",
             "+ Add Meeting",
             self._add_meeting,
+            translator=translator,
+            keys=("sabha_crumb", "sabha_title", "sabha_subtitle", "sabha_add"),
         )
         root.addLayout(hdr_lay)
 
@@ -928,7 +1179,12 @@ class NewUserDialog(QDialog):
 
 
 class UsersView(QWidget):
-    def __init__(self, repo: ScaffoldRepositories, notify_cb: Callable[[str, str], None]) -> None:
+    def __init__(
+        self,
+        repo: ScaffoldRepositories,
+        notify_cb: Callable[[str, str], None],
+        translator: Translator | None = None,
+    ) -> None:
         super().__init__()
         self.repo = repo
         self.notify_cb = notify_cb
@@ -939,6 +1195,8 @@ class UsersView(QWidget):
             "Approve or reject Villager Web registration requests (Voter ID & Photo) and manage Panchayat staff",
             "+ Add Official",
             self._add_user,
+            translator=translator,
+            keys=("users_crumb", "users_title", "users_subtitle", "users_add"),
         )
         root.addLayout(hdr_lay)
 

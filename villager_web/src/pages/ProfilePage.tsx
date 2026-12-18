@@ -1,22 +1,36 @@
 import React, { useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { getCitizenProfile, saveCitizenProfile } from '../services/dataService';
-import type { CitizenAccount, CitizenProfile } from '../types/database';
+import type {
+  CertificateApplication,
+  CitizenAccount,
+  CitizenProfile,
+  DocumentSignRequest,
+  TaxAssessment,
+} from '../types/database';
 
 interface ProfilePageProps {
   myComplaintsCount: number;
   myCertificatesCount: number;
+  certificates?: CertificateApplication[];
+  signRequests?: DocumentSignRequest[];
+  taxAssessments?: TaxAssessment[];
   connectionMode: 'supabase' | 'local_bridge' | 'offline_memory';
   loggedInUser?: CitizenAccount | null;
   onLogout?: () => void;
+  onVerifyToken?: (token: string) => void;
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({
   myComplaintsCount,
   myCertificatesCount,
+  certificates = [],
+  signRequests = [],
+  taxAssessments = [],
   connectionMode,
   loggedInUser,
   onLogout,
+  onVerifyToken,
 }) => {
   const { lang, setLang, t } = useLanguage();
   const [profile, setProfile] = useState<CitizenProfile>(() => getCitizenProfile());
@@ -191,6 +205,106 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           {lang === 'mr' ? 'बदल जतन केले ✓' : 'Saved ✓'}
         </div>
       )}
+
+      {/* Citizen Digital Document Locker */}
+      <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-[13.5px] font-bold text-on-surface">
+            <span className="material-symbols-outlined text-primary text-[19px]">folder_shared</span>
+            {lang === 'mr' ? 'माझे डिजिटल दस्तऐवज लॉकर' : 'My Digital Documents Locker'}
+          </div>
+          <span className="text-[11px] font-semibold text-primary">
+            {certificates.filter((c) => c.status === 'Approved').length +
+              signRequests.filter((s) => s.status === 'Signed').length +
+              taxAssessments.filter((tx) => tx.status === 'Paid').length}{' '}
+            {lang === 'mr' ? 'दस्तऐवज' : 'Docs'}
+          </span>
+        </div>
+
+        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+          {certificates
+            .filter((c) => c.status === 'Approved')
+            .map((c) => (
+              <div key={c.id} className="rounded-lg bg-surface border border-outline-variant p-2.5 flex items-center justify-between gap-2 text-[12px]">
+                <div className="min-w-0">
+                  <div className="font-bold text-on-surface truncate">{c.certificate_type}</div>
+                  <div className="text-[11px] text-muted">{c.application_no} • {c.applicant_name}</div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {c.issued_pdf_data_url && (
+                    <a
+                      href={c.issued_pdf_data_url}
+                      download={`${c.application_no}.pdf`}
+                      className="px-2 py-1 rounded bg-primary text-on-primary text-[11px] font-bold"
+                    >
+                      PDF
+                    </a>
+                  )}
+                  {onVerifyToken && (
+                    <button
+                      type="button"
+                      onClick={() => onVerifyToken(c.issued_qr_token || c.application_no)}
+                      className="px-2 py-1 rounded border border-outline text-primary text-[11px] font-semibold"
+                    >
+                      QR
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+
+          {signRequests
+            .filter((s) => s.status === 'Signed')
+            .map((s) => (
+              <div key={s.id} className="rounded-lg bg-surface border border-outline-variant p-2.5 flex items-center justify-between gap-2 text-[12px]">
+                <div className="min-w-0">
+                  <div className="font-bold text-on-surface truncate">{s.document_title}</div>
+                  <div className="text-[11px] text-muted">{s.request_no} • E-Signed</div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {s.signed_doc_data_url && (
+                    <a
+                      href={s.signed_doc_data_url}
+                      download={`${s.request_no}-signed.png`}
+                      className="px-2 py-1 rounded bg-primary text-on-primary text-[11px] font-bold"
+                    >
+                      ⬇
+                    </a>
+                  )}
+                  {onVerifyToken && (
+                    <button
+                      type="button"
+                      onClick={() => onVerifyToken(s.signature_hash || s.request_no)}
+                      className="px-2 py-1 rounded border border-outline text-primary text-[11px] font-semibold"
+                    >
+                      QR
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+
+          {taxAssessments
+            .filter((tx) => tx.status === 'Paid')
+            .map((tx) => (
+              <div key={tx.id} className="rounded-lg bg-surface border border-outline-variant p-2.5 flex items-center justify-between gap-2 text-[12px]">
+                <div className="min-w-0">
+                  <div className="font-bold text-on-surface truncate">Tax Receipt • {tx.property_no}</div>
+                  <div className="text-[11px] text-muted">{tx.receipt_no || tx.property_no} • ₹{tx.paid_amount || Number(tx.house_tax) + Number(tx.water_tax)}</div>
+                </div>
+                {tx.receipt_pdf_data_url && (
+                  <a
+                    href={tx.receipt_pdf_data_url}
+                    download={`${tx.receipt_no || tx.property_no}.pdf`}
+                    className="px-2 py-1 rounded bg-primary text-on-primary text-[11px] font-bold shrink-0"
+                  >
+                    PDF
+                  </a>
+                )}
+              </div>
+            ))}
+        </div>
+      </div>
 
       {onLogout && (
         <button

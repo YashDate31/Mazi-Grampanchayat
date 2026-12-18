@@ -451,6 +451,36 @@ class GeminiAIService(AIService):
                 return raw
         return self.fallback.ask_copilot(query, lang).answer_text
 
+    def transcribe_audio(self, audio_bytes: bytes, filename: str = "voice.webm", language: str = "mr") -> str:
+        """Transcribe Marathi or English speech accurately via Groq Whisper (whisper-large-v3-turbo)."""
+        keys = self._groq_keys()
+        if not keys or not audio_bytes:
+            return ""
+        import httpx
+
+        lang_code = "mr" if str(language).lower().startswith("mr") else "en"
+        mime = "audio/wav" if filename.endswith(".wav") else ("audio/mp4" if filename.endswith(".m4a") else "audio/webm")
+        for key in keys:
+            try:
+                resp = httpx.post(
+                    "https://api.groq.com/openai/v1/audio/transcriptions",
+                    headers={"Authorization": f"Bearer {key}"},
+                    files={"file": (filename, audio_bytes, mime)},
+                    data={
+                        "model": "whisper-large-v3-turbo",
+                        "language": lang_code,
+                        "prompt": "ग्रामपंचायत, पाणीपुरवठा, रस्ता, कचरा, दिवा, वॉर्ड, नळ, तक्रार" if lang_code == "mr" else "Grampanchayat village complaint ward water road streetlight",
+                    },
+                    timeout=25.0,
+                )
+                if resp.status_code == 200:
+                    txt = str(resp.json().get("text") or "").strip()
+                    if txt:
+                        return txt
+            except Exception:
+                continue
+        return ""
+
     @staticmethod
     def _cosine(a: list[float], b: list[float]) -> float:
         dot = sum(x * y for x, y in zip(a, b))

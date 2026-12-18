@@ -11,8 +11,10 @@ import type {
   LangCode,
   Notice,
   Scheme,
+  TaxAssessment,
   UploadedCertificateDoc,
   UtilityStatus,
+  VerificationRecord,
   VillageProfile,
   WasteSchedule,
   WorkItem,
@@ -27,6 +29,7 @@ import {
   SEED_SABHA,
   SEED_SCHEMES,
   SEED_SIGN_REQUESTS,
+  SEED_TAX_ASSESSMENTS,
   SEED_UTILITIES,
   SEED_VILLAGE,
   SEED_WASTE,
@@ -42,6 +45,7 @@ let memoryWorks: WorkItem[] = [...SEED_WORKS];
 let memoryCertificates: CertificateApplication[] = [...SEED_CERTIFICATES];
 let memoryEmergency: EmergencyService[] = [...SEED_EMERGENCY_SERVICES];
 let memorySignRequests: DocumentSignRequest[] = [...SEED_SIGN_REQUESTS];
+let memoryTaxAssessments: TaxAssessment[] = [...SEED_TAX_ASSESSMENTS];
 let memoryProfile: CitizenProfile = { ...SEED_CITIZEN };
 let memoryCitizenAccounts: Array<CitizenAccount & { password: string }> = [
   {
@@ -69,6 +73,8 @@ export interface VillageSnapshot {
   utilities: UtilityStatus[];
   emergency_services: EmergencyService[];
   sign_requests: DocumentSignRequest[];
+  tax_assessments?: TaxAssessment[];
+  office_upi_id?: string;
   connectionMode: 'supabase' | 'local_bridge' | 'offline_memory';
 }
 
@@ -148,11 +154,14 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
     memoryCertificates = data.certificates;
     if (data.emergency_services) memoryEmergency = data.emergency_services;
     if (data.sign_requests) memorySignRequests = data.sign_requests;
+    if (data.tax_assessments) memoryTaxAssessments = data.tax_assessments;
     return {
       ...data,
       utilities: data.utilities?.length ? data.utilities : SEED_UTILITIES,
       emergency_services: data.emergency_services || SEED_EMERGENCY_SERVICES,
       sign_requests: data.sign_requests || SEED_SIGN_REQUESTS,
+      tax_assessments: data.tax_assessments || SEED_TAX_ASSESSMENTS,
+      office_upi_id: data.office_upi_id || 'grampanchayat.awasari@sbi',
       connectionMode: 'local_bridge',
     };
   } catch {
@@ -170,6 +179,8 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
       utilities: SEED_UTILITIES,
       emergency_services: memoryEmergency,
       sign_requests: memorySignRequests,
+      tax_assessments: memoryTaxAssessments,
+      office_upi_id: 'grampanchayat.awasari@sbi',
       connectionMode: 'offline_memory',
     };
   }
@@ -572,5 +583,132 @@ export async function checkCitizenApprovalStatus(voterId: string): Promise<Citiz
     const { password: _pw, ...safeUser } = match;
     void _pw;
     return { status: safeUser.approval_status, user: safeUser };
+  }
+}
+
+export async function transcribeVoiceAudio(
+  audioBase64: string,
+  mimeType: string,
+  lang: LangCode
+): Promise<{ text: string; model: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch(`${BRIDGE_BASE}/api/ai/transcribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audio_b64: audioBase64, mime_type: mimeType, lang }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { detail?: string };
+      throw new Error(errBody.detail || `HTTP ${res.status}`);
+    }
+    return (await res.json()) as { text: string; model: string };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function verifyDocumentToken(rawToken: string): Promise<VerificationRecord | null> {
+  const token = rawToken.trim();
+  if (!token) return null;
+  try {
+    return await fetchBridgeJson<VerificationRecord>(`/api/verify/${encodeURIComponent(token)}`);
+  } catch {
+    const norm = token.toUpperCase();
+    const cert = memoryCertificates.find(
+      (c) =>
+        c.application_no.toUpperCase() === norm ||
+        (c.issued_qr_token || '').toUpperCase().includes(norm)
+    );
+    if (cert) {
+      return {
+        found: true,
+        kind: 'Official Digital Certificate',
+        ref_no: cert.application_no,
+        title: cert.certificate_type,
+        holder_name: cert.applicant_name,
+        ward: cert.ward,
+        status: cert.status,
+        verified_by: cert.verified_by || 'Grampanchayat Authority',
+        hash_token: cert.issued_qr_token || cert.application_no,
+        issued_at: cert.applied_at,
+        village: SEED_VILLAGE.village_name_en,
+      };
+    }
+    const sig = memorySignRequests.find(
+      (s) =>
+        s.request_no.toUpperCase() === norm ||
+        (s.signature_hash || '').toUpperCase().includes(norm)
+    );
+    if (sig) {
+      return {
+        found: true,
+        kind: 'Digitally Signed Document (E-Sign)',
+        ref_no: sig.request_no,
+        title: sig.document_title,
+        holder_name: sig.citizen_name,
+        ward: sig.ward,
+        status: sig.status,
+        verified_by: sig.signed_by_name || sig.signatory_role,
+        hash_token: sig.signature_hash || sig.request_no,
+        issued_at: sig.updated_at,
+        village: SEED_VILLAGE.village_name_en,
+      };
+    }
+    const tax = memoryTaxAssessments.find(
+      (t) =>
+        (t.receipt_no || '').toUpperCase() === norm ||
+        t.property_no.toUpperCase() === norm
+    );
+    if (tax) {
+      return {
+        found: true,
+        kind: 'House & Water Tax Receipt',
+        ref_no: tax.receipt_no || tax.property_no,
+        title: `Property ${tax.property_no} (${tax.financial_year})`,
+        holder_name: tax.owner_name,
+        ward: tax.ward,
+        status: tax.status,
+        verified_by: 'Gram Sevak / Clerk',
+        hash_token: tax.receipt_no || tax.property_no,
+        issued_at: tax.paid_at || '2026-10-08',
+        village: SEED_VILLAGE.village_name_en,
+      };
+    }
+    return null;
+  }
+}
+
+export async function submitTaxUpiPayment(
+  taxId: string,
+  paidAmount: number,
+  utrRef: string
+): Promise<TaxAssessment> {
+  try {
+    const updated = await fetchBridgeJson<TaxAssessment>(`/api/tax/${encodeURIComponent(taxId)}/submit-upi`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paid_amount: paidAmount, utr_ref: utrRef }),
+    });
+    memoryTaxAssessments = memoryTaxAssessments.map((t) => (t.id === updated.id ? updated : t));
+    return updated;
+  } catch {
+    let matched: TaxAssessment | undefined;
+    memoryTaxAssessments = memoryTaxAssessments.map((t) => {
+      if (t.id !== taxId) return t;
+      matched = {
+        ...t,
+        paid_amount: paidAmount,
+        utr_ref: utrRef.trim(),
+        status: 'Verification Pending',
+      };
+      return matched;
+    });
+    if (!matched) {
+      throw new Error('Tax assessment not found');
+    }
+    return matched;
   }
 }

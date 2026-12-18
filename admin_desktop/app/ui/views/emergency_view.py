@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.db.repositories.scaffold_repos import ScaffoldRepositories
+from app.i18n.translator import Translator
 from app.ui.components.kpi_card import KpiCard
 from app.ui.components.smooth_scroll import make_page_scroll, reset_table
 from app.ui.components.status_badge import badge_cell
@@ -120,34 +121,45 @@ class EmergencyView(QWidget):
         repo: ScaffoldRepositories,
         notify_cb: Callable[[str, str], None],
         on_data_changed: Callable[[], None],
+        translator: Translator | None = None,
     ) -> None:
         super().__init__()
         self.repo = repo
         self.notify_cb = notify_cb
         self.on_data_changed = on_data_changed
+        self.translator = translator
         self._category = "All"
 
         root = make_page_scroll(self)
-        crumb = QLabel("🏠 Dashboard  ›  Emergency Services")
-        crumb.setObjectName("Breadcrumb")
-        root.addWidget(crumb)
+        self.crumb_lbl = QLabel("🏠 Dashboard  ›  Emergency Services")
+        self.crumb_lbl.setObjectName("Breadcrumb")
+        root.addWidget(self.crumb_lbl)
 
         hdr = QHBoxLayout()
         col = QVBoxLayout()
-        title = QLabel("Emergency & Civic Helpline Directory")
-        title.setObjectName("PageTitle")
-        sub = QLabel("Manage Hospitals, Govt Hospitals, Doctors, Police, Fire Brigade & Ambulances (synced live to Villager Web)")
-        sub.setObjectName("PageSubtitle")
-        col.addWidget(title)
-        col.addWidget(sub)
+        self.title_lbl = QLabel("Emergency & Civic Helpline Directory")
+        self.title_lbl.setObjectName("PageTitle")
+        self.sub_lbl = QLabel("Manage Hospitals, Govt Hospitals, Doctors, Police, Fire Brigade & Ambulances (synced live to Villager Web)")
+        self.sub_lbl.setObjectName("PageSubtitle")
+        col.addWidget(self.title_lbl)
+        col.addWidget(self.sub_lbl)
         hdr.addLayout(col, 1)
 
-        add_btn = QPushButton("+ Add Emergency Service")
-        add_btn.setObjectName("PrimaryBtn")
-        add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        add_btn.clicked.connect(self._add_service)
-        hdr.addWidget(add_btn)
+        self.add_btn = QPushButton("+ Add Emergency Service")
+        self.add_btn.setObjectName("PrimaryBtn")
+        self.add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.add_btn.clicked.connect(self._add_service)
+        hdr.addWidget(self.add_btn)
         root.addLayout(hdr)
+        if self.translator:
+            tr = self.translator
+            def _retranslate(_lang: str = "") -> None:
+                self.crumb_lbl.setText(tr.tr("emergency_crumb"))
+                self.title_lbl.setText(tr.tr("emergency_title"))
+                self.sub_lbl.setText(tr.tr("emergency_subtitle"))
+                self.add_btn.setText(tr.tr("emergency_add"))
+            tr.language_changed.connect(_retranslate)
+            _retranslate()
 
         kpi_row = QHBoxLayout()
         self.kpi_total = KpiCard("Total Services", "0", "", "#0F172A", "emergency", "#F8FAFC")

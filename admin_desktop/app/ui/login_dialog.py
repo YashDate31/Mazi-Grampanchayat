@@ -20,9 +20,10 @@ from app.ui.components.icons import get_crest_pixmap
 
 
 class LoginDialog(QDialog):
-    def __init__(self, auth_service: AuthService, parent=None) -> None:
+    def __init__(self, auth_service: AuthService, parent=None, expected_pin: str = "") -> None:
         super().__init__(parent)
         self.auth_service = auth_service
+        self.expected_pin = expected_pin.strip()
         self.session: UserSession | None = None
         self.setWindowTitle("Mazi Grampanchayat — Official Login")
         self.setFixedWidth(430)
@@ -58,6 +59,12 @@ class LoginDialog(QDialog):
         for label in DEMO_USERS:
             self.role_combo.addItem(label)
 
+        self.pin_in = QLineEdit()
+        self.pin_in.setPlaceholderText("Enter Office Staff PIN")
+        self.pin_in.setEchoMode(QLineEdit.EchoMode.Password)
+        self.pin_lbl = QLabel("🔒 Office Security PIN:")
+        self.pin_lbl.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #334155;")
+
         demo_btn = QPushButton("Enter Offline Demo Mode →")
         demo_btn.setObjectName("PrimaryBtn")
         demo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -65,6 +72,9 @@ class LoginDialog(QDialog):
 
         demo_lay.addWidget(demo_hdr)
         demo_lay.addWidget(self.role_combo)
+        if self.expected_pin:
+            demo_lay.addWidget(self.pin_lbl)
+            demo_lay.addWidget(self.pin_in)
         demo_lay.addWidget(demo_btn)
         root.addWidget(demo_card)
 
@@ -94,6 +104,11 @@ class LoginDialog(QDialog):
         root.addWidget(cloud_card)
 
     def _enter_demo(self) -> None:
+        if self.expected_pin and self.pin_in.text().strip() != self.expected_pin:
+            QMessageBox.warning(self, "Invalid Office PIN", "Incorrect Office Security PIN. Please try again.")
+            self.pin_in.clear()
+            self.pin_in.setFocus()
+            return
         self.session = self.auth_service.login_offline_demo(self.role_combo.currentText())
         self.accept()
 

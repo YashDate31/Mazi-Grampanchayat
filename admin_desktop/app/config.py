@@ -40,6 +40,11 @@ class AppSettings(BaseSettings):
     groq_backup_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
 
+    allow_lan_bridge: bool = False
+    portal_base_url: str = "http://localhost:5173"
+    office_upi_id: str = "grampanchayat.awasari@sbi"
+    admin_pin: str = ""
+
     sms_adapter: str = "mock"  # mock | android_gateway | msg91 | fast2sms
     android_sms_gateway_url: str = "http://192.168.1.50:8082/"
     android_sms_gateway_token: str = ""
