@@ -125,21 +125,24 @@ class SyncEngine:
                 )
                 if pending_local:
                     continue
-                if table == "complaints":
-                    self._upsert_local_complaint(row)
-                elif table == "certificate_applications":
-                    self._upsert_local_certificate(row)
-                elif table == "document_sign_requests":
-                    self._upsert_local_sign_request(row)
-                elif table == "citizen_accounts":
-                    self._upsert_local_citizen(row)
-                elif table == "tax_assessments":
-                    self._upsert_local_tax(row)
-                elif table == "works":
-                    self._upsert_local_work_votes(row)
-                pulled += 1
-                if row.get("updated_at", "") > newest:
-                    newest = row["updated_at"]
+                try:
+                    if table == "complaints":
+                        self._upsert_local_complaint(row)
+                    elif table == "certificate_applications":
+                        self._upsert_local_certificate(row)
+                    elif table == "document_sign_requests":
+                        self._upsert_local_sign_request(row)
+                    elif table == "citizen_accounts":
+                        self._upsert_local_citizen(row)
+                    elif table == "tax_assessments":
+                        self._upsert_local_tax(row)
+                    elif table == "works":
+                        self._upsert_local_work_votes(row)
+                    pulled += 1
+                    if row.get("updated_at", "") > newest:
+                        newest = row["updated_at"]
+                except Exception:
+                    continue
 
             if cloud_rows:
                 self.db.execute(
@@ -152,7 +155,15 @@ class SyncEngine:
                 )
         return pulled
 
+    def _resolve_local_id(self, table: str, cloud_id: str, unique_col: str, unique_val: str) -> str:
+        existing = self.db.query_one(
+            f"SELECT id FROM {table} WHERE id = ? OR UPPER({unique_col}) = UPPER(?)",
+            (cloud_id, unique_val),
+        )
+        return str(existing["id"]) if existing else cloud_id
+
     def _upsert_local_complaint(self, row: dict) -> None:
+        local_id = self._resolve_local_id("complaints", row["id"], "ticket_number", row["ticket_number"])
         self.db.execute(
             """
             INSERT INTO complaints (
@@ -171,7 +182,7 @@ class SyncEngine:
                 updated_at = excluded.updated_at
             """,
             (
-                row["id"],
+                local_id,
                 row["ticket_number"],
                 row["citizen_name"],
                 row["citizen_phone"],
@@ -201,6 +212,7 @@ class SyncEngine:
         )
 
     def _upsert_local_certificate(self, row: dict) -> None:
+        local_id = self._resolve_local_id("certificate_applications", row["id"], "application_no", row["application_no"])
         self.db.execute(
             """
             INSERT INTO certificate_applications (
@@ -219,7 +231,7 @@ class SyncEngine:
                 updated_at = excluded.updated_at
             """,
             (
-                row["id"],
+                local_id,
                 row["application_no"],
                 row["applicant_name"],
                 row["applicant_phone"],
@@ -241,6 +253,7 @@ class SyncEngine:
         )
 
     def _upsert_local_sign_request(self, row: dict) -> None:
+        local_id = self._resolve_local_id("document_sign_requests", row["id"], "request_no", row["request_no"])
         self.db.execute(
             """
             INSERT INTO document_sign_requests (
@@ -258,7 +271,7 @@ class SyncEngine:
                 updated_at = excluded.updated_at
             """,
             (
-                row["id"],
+                local_id,
                 row["request_no"],
                 row["citizen_name"],
                 row["citizen_phone"],
@@ -279,6 +292,7 @@ class SyncEngine:
         )
 
     def _upsert_local_citizen(self, row: dict) -> None:
+        local_id = self._resolve_local_id("citizen_accounts", row["id"], "voter_id", row["voter_id"])
         self.db.execute(
             """
             INSERT INTO citizen_accounts (
@@ -292,7 +306,7 @@ class SyncEngine:
                 updated_at = excluded.updated_at
             """,
             (
-                row["id"],
+                local_id,
                 row["full_name"],
                 row["voter_id"],
                 row.get("password_hash") or "",
@@ -309,6 +323,7 @@ class SyncEngine:
         )
 
     def _upsert_local_tax(self, row: dict) -> None:
+        local_id = self._resolve_local_id("tax_assessments", row["id"], "property_no", row["property_no"])
         self.db.execute(
             """
             INSERT INTO tax_assessments (
@@ -326,7 +341,7 @@ class SyncEngine:
                 updated_at = excluded.updated_at
             """,
             (
-                row["id"],
+                local_id,
                 row["property_no"],
                 row["owner_name"],
                 row.get("owner_phone") or "",
@@ -350,12 +365,13 @@ class SyncEngine:
             """
             UPDATE works
             SET verified_votes = ?, flagged_votes = ?, updated_at = ?
-            WHERE id = ?
+            WHERE id = ? OR UPPER(work_code) = UPPER(?)
             """,
             (
                 int(row.get("verified_votes") or 0),
                 int(row.get("flagged_votes") or 0),
                 row.get("updated_at") or utc_now_iso(),
                 row["id"],
+                row.get("work_code") or "",
             ),
         )
