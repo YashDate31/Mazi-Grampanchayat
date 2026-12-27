@@ -37,7 +37,76 @@ import {
 } from './seedData';
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 
-const BRIDGE_BASE = import.meta.env.VITE_LOCAL_BRIDGE_URL?.trim() || 'http://127.0.0.1:8787';
+const EXPLICIT_BRIDGE = import.meta.env.VITE_LOCAL_BRIDGE_URL?.trim() || '';
+const GROQ_KEY = import.meta.env.VITE_GROQ_API_KEY?.trim() || '';
+const IS_TEST = import.meta.env.MODE === 'test';
+const PROFILE_STORAGE_KEY = 'mazi_gp_citizen_profile';
+const ACCOUNT_STORAGE_KEY = 'mazi_gp_citizen_account';
+
+export function getBridgeBaseUrl(): string {
+  if (EXPLICIT_BRIDGE) return EXPLICIT_BRIDGE.replace(/\/+$/, '');
+  return 'http://127.0.0.1:8787';
+}
+
+/**
+ * Only try the desktop Local Bridge when:
+ * 1) VITE_LOCAL_BRIDGE_URL is explicitly configured, OR
+ * 2) Running locally in desktop browser (localhost/127.0.0.1, not Capacitor native) without Supabase Cloud.
+ * Deployed Web (Vercel/Netlify) & Android APK skip localhost immediately and talk directly to Supabase.
+ */
+export function isLocalBridgeEnabled(): boolean {
+  if (IS_TEST) return false;
+  if (EXPLICIT_BRIDGE) return true;
+  if (isSupabaseConfigured) return false;
+  if (typeof window === 'undefined') return false;
+  const proto = window.location?.protocol || '';
+  const host = window.location?.hostname || '';
+  if (proto === 'capacitor:' || proto === 'file:') return false;
+  return host === 'localhost' || host === '127.0.0.1';
+}
+
+const BRIDGE_BASE = getBridgeBaseUrl();
+
+function newUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = Math.floor(Math.random() * 16);
+    const v = ch === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+async function hashPasswordPbkdf2(password: string): Promise<string> {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const saltHex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: enc.encode(saltHex), iterations: 100000, hash: 'SHA-256' },
+    key,
+    256
+  );
+  const digestHex = Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
+  return `pbkdf2$${saltHex}$${digestHex}`;
+}
+
+async function verifyPasswordPbkdf2(password: string, storedHash: string): Promise<boolean> {
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'pbkdf2') return false;
+  const [, saltHex, expectedHex] = parts;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: enc.encode(saltHex), iterations: 100000, hash: 'SHA-256' },
+    key,
+    256
+  );
+  const candidateHex = Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
+  return candidateHex === expectedHex;
+}
 
 // In-memory fallback store (used only if both Local Bridge and Supabase are unavailable)
 let memoryComplaints: Complaint[] = [...SEED_COMPLAINTS];
@@ -90,6 +159,9 @@ export interface AITriageResult {
 }
 
 async function fetchBridgeJson<T>(path: string, init?: RequestInit): Promise<T> {
+  if (!isLocalBridgeEnabled()) {
+    throw new Error('Local bridge disabled in cloud/mobile runtime');
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 1800);
   try {
@@ -102,10 +174,26 @@ async function fetchBridgeJson<T>(path: string, init?: RequestInit): Promise<T> 
 }
 
 export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
-  // 1. Supabase Cloud (when credentials configured later)
+  // 1. Supabase Cloud (Production Web, Android APK & Desktop Sync)
   if (isSupabaseConfigured && supabase) {
     try {
-      const [vRes, cRes, tlRes, wRes, sRes, nRes, fRes, wsRes, sbRes] = await Promise.all([
+      const [
+        vRes,
+        cRes,
+        tlRes,
+        wRes,
+        sRes,
+        nRes,
+        fRes,
+        wsRes,
+        sbRes,
+        certRes,
+        emgRes,
+        sigRes,
+        taxRes,
+        utRes,
+        cfgRes,
+      ] = await Promise.all([
         supabase.from('village_profile').select('*').limit(1).maybeSingle(),
         supabase.from('complaints').select('*').order('created_at', { ascending: false }),
         supabase.from('complaint_timeline').select('*').order('created_at', { ascending: true }),
@@ -115,6 +203,12 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
         supabase.from('financial_transactions').select('*').order('tx_date', { ascending: false }),
         supabase.from('waste_schedules').select('*').order('ward', { ascending: true }),
         supabase.from('gram_sabha_meetings').select('*').order('meeting_date', { ascending: false }),
+        supabase.from('certificate_applications').select('*').order('applied_at', { ascending: false }),
+        supabase.from('emergency_services').select('*').eq('is_active', true).order('category', { ascending: true }),
+        supabase.from('document_sign_requests').select('*').order('created_at', { ascending: false }),
+        supabase.from('tax_assessments').select('*').order('property_no', { ascending: true }),
+        supabase.from('utility_status').select('*').order('id', { ascending: true }),
+        supabase.from('app_config').select('key,value'),
       ]);
 
       const timelines = tlRes.data || [];
@@ -123,7 +217,18 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
         title_mr: (c.title_mr as string) || (c.title as string),
         description_mr: (c.description_mr as string) || (c.description as string),
         photo_urls: (c.photo_urls as string[]) || [],
+        after_photo_urls: (c.after_photo_urls as string[]) || [],
         timeline: timelines.filter((t: Record<string, unknown>) => t.complaint_id === c.id),
+      }));
+
+      const cfgMap = new Map<string, string>(
+        ((cfgRes.data as Array<{ key: string; value: string }>) || []).map((r) => [r.key, r.value])
+      );
+
+      const certs = ((certRes.data as CertificateApplication[]) || []).map((c) => ({
+        ...c,
+        submitted_doc_checklist: c.submitted_doc_checklist || [],
+        uploaded_docs: c.uploaded_docs || [],
       }));
 
       return {
@@ -132,17 +237,25 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
         works: (wRes.data as WorkItem[])?.length ? (wRes.data as WorkItem[]) : SEED_WORKS,
         schemes: (sRes.data as Scheme[])?.length ? (sRes.data as Scheme[]) : SEED_SCHEMES,
         notices: (nRes.data as Notice[])?.length ? (nRes.data as Notice[]) : SEED_NOTICES,
-        certificates: memoryCertificates,
+        certificates: certs.length ? certs : memoryCertificates,
         finance: (fRes.data as FinancialTransaction[])?.length ? (fRes.data as FinancialTransaction[]) : SEED_FINANCE,
         waste: (wsRes.data as WasteSchedule[])?.length ? (wsRes.data as WasteSchedule[]) : SEED_WASTE,
         sabha: (sbRes.data as GramSabhaMeeting[])?.length ? (sbRes.data as GramSabhaMeeting[]) : SEED_SABHA,
-        utilities: SEED_UTILITIES,
-        emergency_services: memoryEmergency,
-        sign_requests: memorySignRequests,
+        utilities: (utRes.data as UtilityStatus[])?.length ? (utRes.data as UtilityStatus[]) : SEED_UTILITIES,
+        emergency_services: (emgRes.data as EmergencyService[])?.length
+          ? (emgRes.data as EmergencyService[])
+          : memoryEmergency,
+        sign_requests: (sigRes.data as DocumentSignRequest[])?.length
+          ? (sigRes.data as DocumentSignRequest[])
+          : memorySignRequests,
+        tax_assessments: (taxRes.data as TaxAssessment[])?.length
+          ? (taxRes.data as TaxAssessment[])
+          : memoryTaxAssessments,
+        office_upi_id: cfgMap.get('office_upi_id') || 'grampanchayat.awasari@sbi',
         connectionMode: 'supabase',
       };
     } catch {
-      // Fall through to Local Bridge
+      // Fall through to Local Bridge or Offline fallback
     }
   }
 
@@ -223,7 +336,7 @@ export async function createCitizenComplaint(input: {
   const seq = 488 + memoryComplaints.length;
   const now = new Date().toISOString();
   const sla = new Date(Date.now() + 3 * 86400000).toISOString();
-  const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `cmp-${Date.now()}`;
+  const id = newUuid();
 
   const deptMap: Record<ComplaintCategory, string> = {
     'Water Supply': 'Water Dept.',
@@ -234,6 +347,17 @@ export async function createCitizenComplaint(input: {
     Environment: 'Forestry Dept.',
     'Animal Control': 'Animal Control',
     Other: 'Gram Sevak',
+  };
+
+  const timelineItem = {
+    id: newUuid(),
+    complaint_id: id,
+    status: 'Pending' as const,
+    stage_title_en: 'Complaint Registered',
+    stage_title_mr: 'तक्रार नोंदवली',
+    note: 'नागरिक पोर्टल / मोबाईल ॲपद्वारे तक्रार नोंदवली.',
+    actor_name: input.citizen_name,
+    created_at: now,
   };
 
   const newComplaint: Complaint = {
@@ -256,35 +380,24 @@ export async function createCitizenComplaint(input: {
     sla_deadline: sla,
     created_at: now,
     updated_at: now,
-    timeline: [
-      {
-        id: `tl-${Date.now()}`,
-        complaint_id: id,
-        status: 'Pending',
-        stage_title_en: 'Complaint Registered',
-        stage_title_mr: 'तक्रार नोंदवली',
-        note: 'नागरिक वेब ॲपद्वारे तक्रार नोंदवली.',
-        actor_name: input.citizen_name,
-        created_at: now,
-      },
-    ],
+    timeline: [timelineItem],
   };
-
-  memoryComplaints = [newComplaint, ...memoryComplaints];
 
   if (isSupabaseConfigured && supabase) {
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (sessionData.session) {
-        await supabase.from('complaints').insert({
-          ...newComplaint,
-          source_channel: 'web',
-        });
-      }
+      const { timeline: _tl, ...dbRow } = newComplaint;
+      void _tl;
+      await supabase.from('complaints').insert({
+        ...dbRow,
+        source_channel: typeof window !== 'undefined' && window.location?.protocol === 'capacitor:' ? 'android' : 'web',
+      });
+      await supabase.from('complaint_timeline').insert(timelineItem);
     } catch {
-      // Ignore offline
+      // Keep local fallback copy
     }
   }
+
+  memoryComplaints = [newComplaint, ...memoryComplaints];
   return newComplaint;
 }
 
@@ -300,7 +413,12 @@ export async function saveComplaintFeedback(
       body: JSON.stringify({ rating, feedback }),
     });
   } catch {
-    // Update in-memory
+    if (isSupabaseConfigured && supabase) {
+      await supabase
+        .from('complaints')
+        .update({ citizen_rating: rating, citizen_feedback: feedback })
+        .eq('id', complaintId);
+    }
   }
   memoryComplaints = memoryComplaints.map((c) =>
     c.id === complaintId ? { ...c, citizen_rating: rating, citizen_feedback: feedback } : c
@@ -326,7 +444,7 @@ export async function createCertificateRequest(input: {
     return created;
   } catch {
     const item: CertificateApplication = {
-      id: `cert-${Date.now()}`,
+      id: newUuid(),
       application_no: `CERT${new Date().getFullYear()}-${124 + memoryCertificates.length}`,
       applicant_name: input.applicant_name,
       applicant_phone: input.applicant_phone,
@@ -338,6 +456,25 @@ export async function createCertificateRequest(input: {
       remarks: 'ऑनलाइन अर्ज प्राप्त — तपासणी प्रलंबित',
       applied_at: new Date().toISOString(),
     };
+    if (isSupabaseConfigured && supabase) {
+      try {
+        await supabase.from('certificate_applications').insert({
+          id: item.id,
+          application_no: item.application_no,
+          applicant_name: item.applicant_name,
+          applicant_phone: item.applicant_phone,
+          ward: item.ward,
+          certificate_type: item.certificate_type,
+          submitted_doc_checklist: item.submitted_doc_checklist,
+          uploaded_docs: item.uploaded_docs || [],
+          status: item.status,
+          remarks: item.remarks,
+          applied_at: item.applied_at,
+        });
+      } catch {
+        // Fallback cleanly
+      }
+    }
     memoryCertificates = [item, ...memoryCertificates];
     return item;
   }
@@ -364,7 +501,7 @@ export async function createSignRequest(input: {
   } catch {
     const now = new Date().toISOString();
     const item: DocumentSignRequest = {
-      id: `sig-${Date.now()}`,
+      id: newUuid(),
       request_no: `SIGN${new Date().getFullYear()}-${String(memorySignRequests.length + 1).padStart(3, '0')}`,
       citizen_name: input.citizen_name,
       citizen_phone: input.citizen_phone,
@@ -382,17 +519,64 @@ export async function createSignRequest(input: {
       created_at: now,
       updated_at: now,
     };
+    if (isSupabaseConfigured && supabase) {
+      try {
+        await supabase.from('document_sign_requests').insert(item);
+      } catch {
+        // Fallback cleanly
+      }
+    }
     memorySignRequests = [item, ...memorySignRequests];
     return item;
   }
 }
 
 export function getCitizenProfile(): CitizenProfile {
+  if (!IS_TEST && typeof localStorage !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+      if (raw) {
+        return { ...memoryProfile, ...(JSON.parse(raw) as Partial<CitizenProfile>) };
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }
   return memoryProfile;
 }
 
 export function saveCitizenProfile(profile: CitizenProfile): void {
   memoryProfile = { ...profile };
+  if (!IS_TEST && typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(memoryProfile));
+    } catch {
+      // Ignore storage error
+    }
+  }
+}
+
+export function getSavedCitizenAccount(): CitizenAccount | null {
+  if (IS_TEST || typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(ACCOUNT_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as CitizenAccount) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCitizenAccount(account: CitizenAccount | null): void {
+  if (IS_TEST || typeof localStorage === 'undefined') return;
+  try {
+    if (account) {
+      localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
+    } else {
+      localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage error
+  }
 }
 
 export async function triageVoiceComplaint(text: string): Promise<AITriageResult> {
@@ -447,11 +631,18 @@ export async function verifyComplaintResolution(
     memoryComplaints = memoryComplaints.map((c) => (c.id === complaintId ? updated : c));
     return memoryComplaints;
   } catch {
+    const nextStatus = confirmed ? 'Resolved' : 'Pending';
+    if (isSupabaseConfigured && supabase) {
+      await supabase
+        .from('complaints')
+        .update({ status: nextStatus, citizen_verified: confirmed, resolution_notes: note || '' })
+        .eq('id', complaintId);
+    }
     memoryComplaints = memoryComplaints.map((c) =>
       c.id === complaintId
         ? {
             ...c,
-            status: confirmed ? 'Resolved' : 'Pending',
+            status: nextStatus,
             citizen_verified: confirmed,
             updated_at: new Date().toISOString(),
           }
@@ -471,6 +662,19 @@ export async function auditWorkQuality(workId: string, verified: boolean): Promi
     memoryWorks = memoryWorks.map((w) => (w.id === workId ? updated : w));
     return memoryWorks;
   } catch {
+    if (isSupabaseConfigured && supabase) {
+      const { data: current } = await supabase
+        .from('works')
+        .select('verified_votes,flagged_votes')
+        .eq('id', workId)
+        .maybeSingle();
+      if (current) {
+        const patch = verified
+          ? { verified_votes: Number(current.verified_votes || 0) + 1 }
+          : { flagged_votes: Number(current.flagged_votes || 0) + 1 };
+        await supabase.from('works').update(patch).eq('id', workId);
+      }
+    }
     memoryWorks = memoryWorks.map((w) => {
       if (w.id !== workId) return w;
       return {
@@ -489,40 +693,65 @@ export interface CitizenAuthResult {
 }
 
 export async function loginCitizenAccount(identifier: string, password: string): Promise<CitizenAuthResult> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2200);
-  try {
-    const res = await fetch(`${BRIDGE_BASE}/api/citizens/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, password }),
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { detail?: string };
-      throw new Error(errBody.detail || `HTTP ${res.status}`);
+  if (isSupabaseConfigured && supabase) {
+    const cleanIdent = identifier.trim();
+    const { data: rows, error } = await supabase
+      .from('citizen_accounts')
+      .select('*')
+      .or(`voter_id.ilike.${cleanIdent},full_name.ilike.${cleanIdent}`)
+      .limit(1);
+    if (!error) {
+      const match = (rows || [])[0] as (CitizenAccount & { password_hash: string }) | undefined;
+      if (!match) {
+        throw new Error('Account not found. Please register first.');
+      }
+      const valid = await verifyPasswordPbkdf2(password, match.password_hash);
+      if (!valid) {
+        throw new Error('Incorrect password.');
+      }
+      const { password_hash: _ph, ...safeUser } = match;
+      void _ph;
+      return { status: safeUser.approval_status, user: safeUser };
     }
-    return (await res.json()) as CitizenAuthResult;
-  } catch (err) {
-    if (err instanceof Error && (err.message.includes('not found') || err.message.includes('password'))) {
-      throw err;
-    }
-    const clean = identifier.trim().toLowerCase();
-    const match = memoryCitizenAccounts.find(
-      (c) => c.voter_id.toLowerCase() === clean || c.full_name.toLowerCase() === clean
-    );
-    if (!match) {
-      throw new Error('Account not found. Please register first.');
-    }
-    if (match.password !== password) {
-      throw new Error('Incorrect password.');
-    }
-    const { password: _pw, ...safeUser } = match;
-    void _pw;
-    return { status: safeUser.approval_status, user: safeUser };
-  } finally {
-    clearTimeout(timer);
   }
+
+  if (isLocalBridgeEnabled()) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2200);
+    try {
+      const res = await fetch(`${BRIDGE_BASE}/api/citizens/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, password }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { detail?: string };
+        throw new Error(errBody.detail || `HTTP ${res.status}`);
+      }
+      return (await res.json()) as CitizenAuthResult;
+    } catch (err) {
+      if (err instanceof Error && (err.message.includes('not found') || err.message.includes('password'))) {
+        throw err;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const clean = identifier.trim().toLowerCase();
+  const match = memoryCitizenAccounts.find(
+    (c) => c.voter_id.toLowerCase() === clean || c.full_name.toLowerCase() === clean
+  );
+  if (!match) {
+    throw new Error('Account not found. Please register first.');
+  }
+  if (match.password !== password) {
+    throw new Error('Incorrect password.');
+  }
+  const { password: _pw, ...safeUser } = match;
+  void _pw;
+  return { status: safeUser.approval_status, user: safeUser };
 }
 
 export async function registerCitizenAccount(input: {
@@ -533,48 +762,93 @@ export async function registerCitizenAccount(input: {
   ward?: number;
   photo_data_url?: string;
 }): Promise<CitizenAuthResult> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
-  try {
-    const res = await fetch(`${BRIDGE_BASE}/api/citizens/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { detail?: string };
-      throw new Error(errBody.detail || `HTTP ${res.status}`);
-    }
-    return (await res.json()) as CitizenAuthResult;
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('already registered')) {
-      throw err;
-    }
-    const cleanVid = input.voter_id.trim().toUpperCase();
-    if (memoryCitizenAccounts.some((c) => c.voter_id.toUpperCase() === cleanVid)) {
+  const cleanVid = input.voter_id.trim().toUpperCase();
+
+  if (isSupabaseConfigured && supabase) {
+    const { data: existing } = await supabase
+      .from('citizen_accounts')
+      .select('id')
+      .ilike('voter_id', cleanVid)
+      .maybeSingle();
+    if (existing) {
       throw new Error('Voter ID is already registered.');
     }
-    const created: CitizenAccount & { password: string } = {
-      id: `cit-${Date.now()}`,
+    const id = newUuid();
+    const password_hash = await hashPasswordPbkdf2(input.password);
+    const payload = {
+      id,
       full_name: input.full_name.trim(),
       voter_id: cleanVid,
-      password: input.password,
+      password_hash,
       phone: input.phone || '',
       ward: input.ward || 1,
       photo_data_url: input.photo_data_url || '',
-      approval_status: 'Pending',
+      approval_status: 'Pending' as const,
     };
-    memoryCitizenAccounts = [created, ...memoryCitizenAccounts];
-    const { password: _pw, ...safeUser } = created;
-    void _pw;
+    const { error } = await supabase.from('citizen_accounts').insert(payload);
+    if (error) {
+      throw new Error(error.message || 'Registration failed.');
+    }
+    const { password_hash: _ph, ...safeUser } = payload;
+    void _ph;
     return { status: 'Pending', user: safeUser };
-  } finally {
-    clearTimeout(timer);
   }
+
+  if (isLocalBridgeEnabled()) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try {
+      const res = await fetch(`${BRIDGE_BASE}/api/citizens/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { detail?: string };
+        throw new Error(errBody.detail || `HTTP ${res.status}`);
+      }
+      return (await res.json()) as CitizenAuthResult;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('already registered')) {
+        throw err;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (memoryCitizenAccounts.some((c) => c.voter_id.toUpperCase() === cleanVid)) {
+    throw new Error('Voter ID is already registered.');
+  }
+  const created: CitizenAccount & { password: string } = {
+    id: `cit-${Date.now()}`,
+    full_name: input.full_name.trim(),
+    voter_id: cleanVid,
+    password: input.password,
+    phone: input.phone || '',
+    ward: input.ward || 1,
+    photo_data_url: input.photo_data_url || '',
+    approval_status: 'Pending',
+  };
+  memoryCitizenAccounts = [created, ...memoryCitizenAccounts];
+  const { password: _pw, ...safeUser } = created;
+  void _pw;
+  return { status: 'Pending', user: safeUser };
 }
 
 export async function checkCitizenApprovalStatus(voterId: string): Promise<CitizenAuthResult | null> {
+  if (isSupabaseConfigured && supabase) {
+    const { data: row } = await supabase
+      .from('citizen_accounts')
+      .select('id,full_name,voter_id,phone,ward,photo_data_url,approval_status,rejection_reason')
+      .ilike('voter_id', voterId.trim())
+      .maybeSingle();
+    if (row) {
+      const user = row as CitizenAccount;
+      return { status: user.approval_status, user };
+    }
+  }
   try {
     return await fetchBridgeJson<CitizenAuthResult>(`/api/citizens/status/${encodeURIComponent(voterId)}`);
   } catch {
@@ -591,28 +865,133 @@ export async function transcribeVoiceAudio(
   mimeType: string,
   lang: LangCode
 ): Promise<{ text: string; model: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
-  try {
-    const res = await fetch(`${BRIDGE_BASE}/api/ai/transcribe`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ audio_b64: audioBase64, mime_type: mimeType, lang }),
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { detail?: string };
-      throw new Error(errBody.detail || `HTTP ${res.status}`);
+  if (isLocalBridgeEnabled()) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const res = await fetch(`${BRIDGE_BASE}/api/ai/transcribe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audio_b64: audioBase64, mime_type: mimeType, lang }),
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        return (await res.json()) as { text: string; model: string };
+      }
+    } catch {
+      // Fall through to direct Groq Whisper if VITE_GROQ_API_KEY is configured
+    } finally {
+      clearTimeout(timer);
     }
-    return (await res.json()) as { text: string; model: string };
-  } finally {
-    clearTimeout(timer);
   }
+
+  if (GROQ_KEY && !IS_TEST) {
+    const cleanB64 = audioBase64.includes(',') ? audioBase64.split(',', 2)[1] : audioBase64;
+    const bin = atob(cleanB64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+    const ext = mimeType.includes('wav') ? 'wav' : mimeType.includes('mp4') ? 'm4a' : 'webm';
+    const blob = new Blob([arr], { type: mimeType || 'audio/webm' });
+    const form = new FormData();
+    form.append('file', blob, `voice.${ext}`);
+    form.append('model', 'whisper-large-v3-turbo');
+    form.append('language', lang === 'mr' ? 'mr' : 'en');
+    form.append('response_format', 'json');
+    const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${GROQ_KEY}` },
+      body: form,
+    });
+    if (!resp.ok) {
+      throw new Error(`Whisper HTTP ${resp.status}`);
+    }
+    const data = (await resp.json()) as { text?: string };
+    return { text: (data.text || '').trim(), model: 'whisper-large-v3-turbo' };
+  }
+
+  throw new Error('Speech transcription requires Local Bridge or VITE_GROQ_API_KEY.');
 }
 
 export async function verifyDocumentToken(rawToken: string): Promise<VerificationRecord | null> {
   const token = rawToken.trim();
   if (!token) return null;
+
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const clean = token.includes('#verify=') ? token.split('#verify=')[1].trim() : token;
+      const [{ data: certs }, { data: sigs }, { data: taxes }, { data: vil }] = await Promise.all([
+        supabase
+          .from('certificate_applications')
+          .select('application_no,certificate_type,applicant_name,ward,status,verified_by,issued_qr_token,applied_at,updated_at')
+          .or(`application_no.ilike.${clean},issued_qr_token.ilike.${clean}`)
+          .limit(1),
+        supabase
+          .from('document_sign_requests')
+          .select('request_no,document_title,citizen_name,ward,status,signed_by_name,signatory_role,signature_hash,updated_at')
+          .or(`request_no.ilike.${clean},signature_hash.ilike.${clean}`)
+          .limit(1),
+        supabase
+          .from('tax_assessments')
+          .select('receipt_no,property_no,owner_name,ward,status,financial_year,paid_at,updated_at')
+          .or(`receipt_no.ilike.${clean},property_no.ilike.${clean}`)
+          .limit(1),
+        supabase.from('village_profile').select('village_name_en').limit(1).maybeSingle(),
+      ]);
+      const gpName = (vil as { village_name_en?: string } | null)?.village_name_en || SEED_VILLAGE.village_name_en;
+      if (certs && certs.length) {
+        const c = certs[0] as Record<string, unknown>;
+        return {
+          found: true,
+          kind: 'Official Digital Certificate',
+          ref_no: String(c.application_no),
+          title: String(c.certificate_type),
+          holder_name: String(c.applicant_name),
+          ward: Number(c.ward || 1),
+          status: String(c.status),
+          verified_by: String(c.verified_by || 'Grampanchayat Authority'),
+          hash_token: String(c.issued_qr_token || c.application_no),
+          issued_at: String(c.updated_at || c.applied_at),
+          village: gpName,
+        };
+      }
+      if (sigs && sigs.length) {
+        const s = sigs[0] as Record<string, unknown>;
+        return {
+          found: true,
+          kind: 'Digitally Signed Document (E-Sign)',
+          ref_no: String(s.request_no),
+          title: String(s.document_title),
+          holder_name: String(s.citizen_name),
+          ward: Number(s.ward || 1),
+          status: String(s.status),
+          verified_by: String(s.signed_by_name || s.signatory_role),
+          hash_token: String(s.signature_hash || s.request_no),
+          issued_at: String(s.updated_at),
+          village: gpName,
+        };
+      }
+      if (taxes && taxes.length) {
+        const t = taxes[0] as Record<string, unknown>;
+        return {
+          found: true,
+          kind: 'House & Water Tax Receipt',
+          ref_no: String(t.receipt_no || t.property_no),
+          title: `Property ${t.property_no} (${t.financial_year})`,
+          holder_name: String(t.owner_name),
+          ward: Number(t.ward || 1),
+          status: String(t.status),
+          verified_by: 'Gram Sevak / Clerk',
+          hash_token: String(t.receipt_no || t.property_no),
+          issued_at: String(t.paid_at || t.updated_at),
+          village: gpName,
+        };
+      }
+      return null;
+    } catch {
+      // Fallback below
+    }
+  }
+
   try {
     return await fetchBridgeJson<VerificationRecord>(`/api/verify/${encodeURIComponent(token)}`);
   } catch {
@@ -686,6 +1065,20 @@ export async function submitTaxUpiPayment(
   paidAmount: number,
   utrRef: string
 ): Promise<TaxAssessment> {
+  if (isSupabaseConfigured && supabase) {
+    const cleanUtr = utrRef.trim().toUpperCase();
+    const { data: updated, error } = await supabase
+      .from('tax_assessments')
+      .update({ paid_amount: paidAmount, utr_ref: cleanUtr, status: 'Verification Pending' })
+      .eq('id', taxId)
+      .select('*')
+      .maybeSingle();
+    if (!error && updated) {
+      const row = updated as TaxAssessment;
+      memoryTaxAssessments = memoryTaxAssessments.map((t) => (t.id === row.id ? row : t));
+      return row;
+    }
+  }
   try {
     const updated = await fetchBridgeJson<TaxAssessment>(`/api/tax/${encodeURIComponent(taxId)}/submit-upi`, {
       method: 'POST',

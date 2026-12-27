@@ -4,9 +4,14 @@
 admin_desktop/.env
 villager_web/.env
 
-# Node / Villager Web PWA
+# Node / Villager Web PWA + Android Build Artifacts
 villager_web/node_modules/
 villager_web/dist/
+villager_web/android/.gradle/
+villager_web/android/app/build/
+villager_web/android/build/
+villager_web/android/local.properties
+villager_web/android/*.iml
 code.html
 
 # Python & Pytest

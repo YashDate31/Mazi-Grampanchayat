@@ -8,6 +8,8 @@
     background-color: #f4f6f9;
     color: #0f172a;
     -webkit-tap-highlight-color: transparent;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
   }
 }
 

@@ -19,13 +19,19 @@ import {
 } from './pages/SecondaryPages';
 import { ServicesPage } from './pages/ServicesPage';
 import { TaxPaymentPage, VerifyPage } from './pages/VerifyAndTaxPages';
-import { getCitizenProfile, loadVillageSnapshot, type VillageSnapshot } from './services/dataService';
+import {
+  getCitizenProfile,
+  getSavedCitizenAccount,
+  loadVillageSnapshot,
+  saveCitizenAccount,
+  type VillageSnapshot,
+} from './services/dataService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 import type { AppRoute, CitizenAccount } from './types/database';
 
 const VillagerAppInner: React.FC = () => {
   const { lang } = useLanguage();
-  const [authUser, setAuthUser] = useState<CitizenAccount | null>(null);
+  const [authUser, setAuthUser] = useState<CitizenAccount | null>(() => getSavedCitizenAccount());
   const initialWorkMatch =
     typeof window !== 'undefined' ? window.location.hash.match(/#work=([^&]+)/) : null;
   const initialVerifyMatch =
@@ -84,6 +90,7 @@ const VillagerAppInner: React.FC = () => {
         ut: (next.utilities || []).map((x) => [x.id, x.status, x.updated_at]),
         emg: (next.emergency_services || []).map((x) => [x.id, x.contact_number, x.is_active]),
         sig: (next.sign_requests || []).map((x) => [x.id, x.status, x.updated_at]),
+        tax: (next.tax_assessments || []).map((x) => [x.id, x.status, x.receipt_no]),
         m: next.connectionMode,
       });
       if (sig !== lastSigRef.current) {
@@ -114,6 +121,21 @@ const VillagerAppInner: React.FC = () => {
           void loadVillageSnapshot().then(applyIfChanged);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'schemes' }, () => {
+          void loadVillageSnapshot().then(applyIfChanged);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'certificate_applications' }, () => {
+          void loadVillageSnapshot().then(applyIfChanged);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'document_sign_requests' }, () => {
+          void loadVillageSnapshot().then(applyIfChanged);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'tax_assessments' }, () => {
+          void loadVillageSnapshot().then(applyIfChanged);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'emergency_services' }, () => {
+          void loadVillageSnapshot().then(applyIfChanged);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'utility_status' }, () => {
           void loadVillageSnapshot().then(applyIfChanged);
         })
         .subscribe();
@@ -171,6 +193,7 @@ const VillagerAppInner: React.FC = () => {
           emergencyCount: (snapshot.emergency_services || []).length,
         }}
         onAuthenticated={(user) => {
+          saveCitizenAccount(user);
           setAuthUser(user);
           if (!initialWorkMatch) setRoute('home');
         }}
@@ -303,7 +326,10 @@ const VillagerAppInner: React.FC = () => {
           taxAssessments={snapshot.tax_assessments}
           connectionMode={snapshot.connectionMode}
           loggedInUser={authUser}
-          onLogout={() => setAuthUser(null)}
+          onLogout={() => {
+            saveCitizenAccount(null);
+            setAuthUser(null);
+          }}
           onVerifyToken={(tok) => {
             setVerifyToken(tok);
             setRoute('verify');

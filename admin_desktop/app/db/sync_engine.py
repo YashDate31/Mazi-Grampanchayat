@@ -23,7 +23,16 @@ class SyncStatusReport:
 class SyncEngine:
     """Processes sync_queue FIFO and pulls cloud deltas using LWW timestamps."""
 
-    SYNCED_TABLES = ("complaints", "works", "schemes", "notices")
+    SYNCED_TABLES = (
+        "complaints",
+        "works",
+        "schemes",
+        "notices",
+        "certificate_applications",
+        "document_sign_requests",
+        "citizen_accounts",
+        "tax_assessments",
+    )
 
     def __init__(self, db: SQLiteManager, cloud: SupabaseGateway) -> None:
         self.db = db
@@ -118,6 +127,16 @@ class SyncEngine:
                     continue
                 if table == "complaints":
                     self._upsert_local_complaint(row)
+                elif table == "certificate_applications":
+                    self._upsert_local_certificate(row)
+                elif table == "document_sign_requests":
+                    self._upsert_local_sign_request(row)
+                elif table == "citizen_accounts":
+                    self._upsert_local_citizen(row)
+                elif table == "tax_assessments":
+                    self._upsert_local_tax(row)
+                elif table == "works":
+                    self._upsert_local_work_votes(row)
                 pulled += 1
                 if row.get("updated_at", "") > newest:
                     newest = row["updated_at"]
@@ -178,5 +197,165 @@ class SyncEngine:
                 row.get("source_channel", "web"),
                 row["created_at"],
                 row["updated_at"],
+            ),
+        )
+
+    def _upsert_local_certificate(self, row: dict) -> None:
+        self.db.execute(
+            """
+            INSERT INTO certificate_applications (
+                id, application_no, applicant_name, applicant_phone, ward, certificate_type,
+                submitted_doc_checklist_json, uploaded_docs_json, doc_verification_notes,
+                verified_by, issued_pdf_data_url, issued_qr_token, signed_at,
+                status, sla_deadline, remarks, applied_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                status = excluded.status,
+                uploaded_docs_json = excluded.uploaded_docs_json,
+                verified_by = excluded.verified_by,
+                issued_pdf_data_url = excluded.issued_pdf_data_url,
+                issued_qr_token = excluded.issued_qr_token,
+                remarks = excluded.remarks,
+                updated_at = excluded.updated_at
+            """,
+            (
+                row["id"],
+                row["application_no"],
+                row["applicant_name"],
+                row["applicant_phone"],
+                row.get("ward") or 1,
+                row["certificate_type"],
+                json.dumps(row.get("submitted_doc_checklist") or [], ensure_ascii=False),
+                json.dumps(row.get("uploaded_docs") or [], ensure_ascii=False),
+                row.get("doc_verification_notes") or "",
+                row.get("verified_by") or "",
+                row.get("issued_pdf_data_url") or "",
+                row.get("issued_qr_token") or "",
+                row.get("signed_at"),
+                row.get("status") or "Pending",
+                row.get("sla_deadline"),
+                row.get("remarks") or "",
+                row.get("applied_at") or row.get("updated_at") or utc_now_iso(),
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
+    def _upsert_local_sign_request(self, row: dict) -> None:
+        self.db.execute(
+            """
+            INSERT INTO document_sign_requests (
+                id, request_no, citizen_name, citizen_phone, ward, document_title,
+                signatory_role, citizen_notes, original_doc_name, original_doc_data_url,
+                status, signed_doc_data_url, signed_by_name, official_remarks,
+                signature_hash, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                status = excluded.status,
+                signed_doc_data_url = excluded.signed_doc_data_url,
+                signed_by_name = excluded.signed_by_name,
+                official_remarks = excluded.official_remarks,
+                signature_hash = excluded.signature_hash,
+                updated_at = excluded.updated_at
+            """,
+            (
+                row["id"],
+                row["request_no"],
+                row["citizen_name"],
+                row["citizen_phone"],
+                row.get("ward") or 1,
+                row["document_title"],
+                row.get("signatory_role") or "Sarpanch",
+                row.get("citizen_notes") or "",
+                row.get("original_doc_name") or "",
+                row.get("original_doc_data_url") or "",
+                row.get("status") or "Pending",
+                row.get("signed_doc_data_url") or "",
+                row.get("signed_by_name") or "",
+                row.get("official_remarks") or "",
+                row.get("signature_hash") or "",
+                row.get("created_at") or utc_now_iso(),
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
+    def _upsert_local_citizen(self, row: dict) -> None:
+        self.db.execute(
+            """
+            INSERT INTO citizen_accounts (
+                id, full_name, voter_id, password_hash, phone, ward, photo_data_url,
+                approval_status, rejection_reason, reviewed_by, reviewed_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                approval_status = excluded.approval_status,
+                rejection_reason = excluded.rejection_reason,
+                reviewed_by = excluded.reviewed_by,
+                updated_at = excluded.updated_at
+            """,
+            (
+                row["id"],
+                row["full_name"],
+                row["voter_id"],
+                row.get("password_hash") or "",
+                row.get("phone") or "",
+                row.get("ward") or 1,
+                row.get("photo_data_url") or "",
+                row.get("approval_status") or "Pending",
+                row.get("rejection_reason") or "",
+                row.get("reviewed_by") or "",
+                row.get("reviewed_at"),
+                row.get("created_at") or utc_now_iso(),
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
+    def _upsert_local_tax(self, row: dict) -> None:
+        self.db.execute(
+            """
+            INSERT INTO tax_assessments (
+                id, property_no, owner_name, owner_phone, ward, house_tax, water_tax,
+                paid_amount, utr_ref, receipt_no, receipt_pdf_data_url, status,
+                financial_year, paid_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                paid_amount = excluded.paid_amount,
+                utr_ref = excluded.utr_ref,
+                receipt_no = excluded.receipt_no,
+                receipt_pdf_data_url = excluded.receipt_pdf_data_url,
+                status = excluded.status,
+                paid_at = excluded.paid_at,
+                updated_at = excluded.updated_at
+            """,
+            (
+                row["id"],
+                row["property_no"],
+                row["owner_name"],
+                row.get("owner_phone") or "",
+                row.get("ward") or 1,
+                float(row.get("house_tax") or 0),
+                float(row.get("water_tax") or 0),
+                float(row.get("paid_amount") or 0),
+                row.get("utr_ref") or "",
+                row.get("receipt_no") or "",
+                row.get("receipt_pdf_data_url") or "",
+                row.get("status") or "Unpaid",
+                row.get("financial_year") or "2026-27",
+                row.get("paid_at"),
+                row.get("created_at") or utc_now_iso(),
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
+    def _upsert_local_work_votes(self, row: dict) -> None:
+        self.db.execute(
+            """
+            UPDATE works
+            SET verified_votes = ?, flagged_votes = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                int(row.get("verified_votes") or 0),
+                int(row.get("flagged_votes") or 0),
+                row.get("updated_at") or utc_now_iso(),
+                row["id"],
             ),
         )

@@ -1,5 +1,5 @@
 import type { LangCode, Scheme } from '../types/database';
-import type { VillageSnapshot } from './dataService';
+import { getBridgeBaseUrl, isLocalBridgeEnabled, type VillageSnapshot } from './dataService';
 
 const GROQ_KEY = import.meta.env.VITE_GROQ_API_KEY?.trim() || '';
 const GROQ_MODEL = import.meta.env.VITE_GROQ_MODEL?.trim() || 'openai/gpt-oss-120b';
@@ -120,19 +120,21 @@ export async function askGramMitra(
       }
     }
 
-    // 2. Local Sync Bridge Groq Proxy (/api/ai/chat uses Admin Desktop dual Groq keys)
-    try {
-      const bridgeResp = await fetch('http://127.0.0.1:8787/api/ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: q, lang, history: history.slice(-6) }),
-      });
-      if (bridgeResp.ok) {
-        const data = await bridgeResp.json();
-        if (data?.reply) return String(data.reply);
+    // 2. Local Sync Bridge Groq Proxy (/api/ai/chat — only in local dev desktop browser)
+    if (isLocalBridgeEnabled()) {
+      try {
+        const bridgeResp = await fetch(`${getBridgeBaseUrl()}/api/ai/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: q, lang, history: history.slice(-6) }),
+        });
+        if (bridgeResp.ok) {
+          const data = await bridgeResp.json();
+          if (data?.reply) return String(data.reply);
+        }
+      } catch {
+        // continue to Gemini or offline fallback
       }
-    } catch {
-      // continue to Gemini or offline fallback
     }
 
     // 3. Optional Gemini Free Tier REST call if configured

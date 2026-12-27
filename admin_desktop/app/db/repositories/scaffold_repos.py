@@ -159,7 +159,27 @@ class ScaffoldRepositories:
                 cert_id,
             ),
         )
-        return self.get_certificate_by_id(cert_id)
+        row = self.get_certificate_by_id(cert_id)
+        if row:
+            self.db.enqueue_sync("certificate_applications", cert_id, "UPSERT", {
+                "id": cert_id,
+                "application_no": row["application_no"],
+                "applicant_name": row["applicant_name"],
+                "applicant_phone": row["applicant_phone"],
+                "ward": row["ward"],
+                "certificate_type": row["certificate_type"],
+                "submitted_doc_checklist": row.get("docs", []),
+                "uploaded_docs": row.get("uploaded_docs", []),
+                "doc_verification_notes": row.get("doc_verification_notes", ""),
+                "verified_by": row.get("verified_by", ""),
+                "issued_pdf_data_url": row.get("issued_pdf_data_url", ""),
+                "issued_qr_token": row.get("issued_qr_token", ""),
+                "signed_at": row.get("signed_at"),
+                "status": row["status"],
+                "remarks": row.get("remarks", ""),
+                "updated_at": row["updated_at"],
+            })
+        return row
 
     def update_certificate_status(self, cert_id: str, status: str, remarks: str = "") -> dict[str, Any] | None:
         return self.verify_and_issue_certificate(cert_id, status, remarks=remarks)
@@ -415,10 +435,14 @@ class ScaffoldRepositories:
         return self.db.query_all("SELECT * FROM utility_status ORDER BY id ASC")
 
     def update_utility_status(self, util_id: str, status: str, detail_en: str, detail_mr: str) -> None:
+        now = utc_now_iso()
         self.db.execute(
             "UPDATE utility_status SET status = ?, detail_en = ?, detail_mr = ?, updated_at = ? WHERE id = ?",
-            (status, detail_en, detail_mr, utc_now_iso(), util_id),
+            (status, detail_en, detail_mr, now, util_id),
         )
+        row = self.db.query_one("SELECT * FROM utility_status WHERE id = ?", (util_id,))
+        if row:
+            self.db.enqueue_sync("utility_status", util_id, "UPSERT", row)
 
     # --- QR Site Work Citizen Audit (Feature #1) ---
     def record_work_audit(self, work_id: str, verified: bool) -> dict[str, Any] | None:
@@ -427,7 +451,15 @@ class ScaffoldRepositories:
             f"UPDATE works SET {col} = {col} + 1, updated_at = ? WHERE id = ?",
             (utc_now_iso(), work_id),
         )
-        return self.db.query_one("SELECT * FROM works WHERE id = ?", (work_id,))
+        row = self.db.query_one("SELECT * FROM works WHERE id = ?", (work_id,))
+        if row:
+            self.db.enqueue_sync("works", work_id, "UPSERT", {
+                "id": work_id,
+                "verified_votes": row["verified_votes"],
+                "flagged_votes": row["flagged_votes"],
+                "updated_at": row["updated_at"],
+            })
+        return row
 
     # --- Villager Web Citizen Registration & Admin Verification ---
     @staticmethod
@@ -492,6 +524,7 @@ class ScaffoldRepositories:
         )
         row = self.db.query_one("SELECT * FROM citizen_accounts WHERE id = ?", (cid,))
         assert row is not None
+        self.db.enqueue_sync("citizen_accounts", cid, "UPSERT", dict(row))
         return self._safe_citizen(row)
 
     def authenticate_citizen(self, identifier: str, password: str) -> tuple[str, dict[str, Any] | None]:
@@ -524,6 +557,8 @@ class ScaffoldRepositories:
             (status, "" if approved else reason.strip(), reviewer_name, now, now, citizen_id),
         )
         row = self.db.query_one("SELECT * FROM citizen_accounts WHERE id = ?", (citizen_id,))
+        if row:
+            self.db.enqueue_sync("citizen_accounts", citizen_id, "UPSERT", dict(row))
         return self._safe_citizen(row) if row else None
 
     # --- Persistent App Config (survives desktop app restarts) ---
@@ -623,6 +658,7 @@ class ScaffoldRepositories:
         row = self.db.query_one("SELECT * FROM emergency_services WHERE id = ?", (eid,))
         assert row is not None
         row["is_active"] = bool(row["is_active"])
+        self.db.enqueue_sync("emergency_services", eid, "UPSERT", dict(row))
         return row
 
     def update_emergency_service(self, service_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
@@ -652,6 +688,7 @@ class ScaffoldRepositories:
         row = self.db.query_one("SELECT * FROM emergency_services WHERE id = ?", (service_id,))
         if row:
             row["is_active"] = bool(row["is_active"])
+            self.db.enqueue_sync("emergency_services", service_id, "UPSERT", dict(row))
         return row
 
     def toggle_emergency_active(self, service_id: str) -> None:
@@ -659,9 +696,14 @@ class ScaffoldRepositories:
             "UPDATE emergency_services SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END, updated_at = ? WHERE id = ?",
             (utc_now_iso(), service_id),
         )
+        row = self.db.query_one("SELECT * FROM emergency_services WHERE id = ?", (service_id,))
+        if row:
+            row["is_active"] = bool(row["is_active"])
+            self.db.enqueue_sync("emergency_services", service_id, "UPSERT", dict(row))
 
     def delete_emergency_service(self, service_id: str) -> None:
         self.db.execute("DELETE FROM emergency_services WHERE id = ?", (service_id,))
+        self.db.enqueue_sync("emergency_services", service_id, "DELETE", {"id": service_id})
 
     # --- Digital Document Signing Desk (Sarpanch / Gram Sevak / Talathi E-Sign) ---
     def list_sign_requests(self, status: str = "All") -> list[dict[str, Any]]:
@@ -705,6 +747,7 @@ class ScaffoldRepositories:
         )
         row = self.db.query_one("SELECT * FROM document_sign_requests WHERE id = ?", (sid,))
         assert row is not None
+        self.db.enqueue_sync("document_sign_requests", sid, "UPSERT", dict(row))
         return row
 
     def complete_sign_request(
@@ -726,7 +769,10 @@ class ScaffoldRepositories:
             """,
             (status, signed_by_name, official_remarks, signed_doc_data_url, signature_hash, now, req_id),
         )
-        return self.db.query_one("SELECT * FROM document_sign_requests WHERE id = ?", (req_id,))
+        row = self.db.query_one("SELECT * FROM document_sign_requests WHERE id = ?", (req_id,))
+        if row:
+            self.db.enqueue_sync("document_sign_requests", req_id, "UPSERT", dict(row))
+        return row
 
     # --- House & Water Tax Assessments + UPI Receipt Verification ---
     def list_tax_assessments(self, search: str = "", status: str = "All") -> list[dict[str, Any]]:
@@ -769,7 +815,10 @@ class ScaffoldRepositories:
                 now,
             ),
         )
-        return self.db.query_one("SELECT * FROM tax_assessments WHERE id = ?", (tid,)) or {}
+        created = self.db.query_one("SELECT * FROM tax_assessments WHERE id = ?", (tid,)) or {}
+        if created:
+            self.db.enqueue_sync("tax_assessments", tid, "UPSERT", dict(created))
+        return created
 
     def submit_tax_payment_claim(self, tax_id: str, paid_amount: float, utr_ref: str) -> dict[str, Any] | None:
         now = utc_now_iso()
@@ -781,7 +830,10 @@ class ScaffoldRepositories:
             """,
             (float(paid_amount), utr_ref.strip().upper(), now, tax_id),
         )
-        return self.db.query_one("SELECT * FROM tax_assessments WHERE id = ?", (tax_id,))
+        updated = self.db.query_one("SELECT * FROM tax_assessments WHERE id = ?", (tax_id,))
+        if updated:
+            self.db.enqueue_sync("tax_assessments", tax_id, "UPSERT", dict(updated))
+        return updated
 
     def verify_and_issue_tax_receipt(
         self,
@@ -823,7 +875,10 @@ class ScaffoldRepositories:
                 "UPDATE tax_assessments SET status = 'Unpaid', updated_at = ? WHERE id = ?",
                 (now, tax_id),
             )
-        return self.db.query_one("SELECT * FROM tax_assessments WHERE id = ?", (tax_id,))
+        updated = self.db.query_one("SELECT * FROM tax_assessments WHERE id = ?", (tax_id,))
+        if updated:
+            self.db.enqueue_sync("tax_assessments", tax_id, "UPSERT", dict(updated))
+        return updated
 
     # --- Public Document / Certificate QR Token Verification ---
     def verify_document_token(self, raw_token: str) -> dict[str, Any] | None:

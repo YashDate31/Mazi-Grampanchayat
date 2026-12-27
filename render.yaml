@@ -1,0 +1,21 @@
+# Render Blueprint for Mazi Grampanchayat Villager Web PWA (₹0 Free Static Site)
+services:
+  - type: web
+    name: mazi-grampanchayat-villager
+    runtime: static
+    rootDir: villager_web
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+      - key: VITE_GROQ_API_KEY
+        sync: false
+      - key: VITE_GROQ_MODEL
+        value: openai/gpt-oss-120b
