@@ -35,6 +35,7 @@ import {
   SEED_WASTE,
   SEED_WORKS,
 } from './seedData';
+import { hashPasswordPbkdf2, verifyPasswordPbkdf2 } from './cryptoCompat';
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 
 const EXPLICIT_BRIDGE = import.meta.env.VITE_LOCAL_BRIDGE_URL?.trim() || '';
@@ -103,36 +104,6 @@ function newUuid(): string {
     const v = ch === 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
-}
-
-async function hashPasswordPbkdf2(password: string): Promise<string> {
-  const bytes = new Uint8Array(8);
-  crypto.getRandomValues(bytes);
-  const saltHex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt: enc.encode(saltHex), iterations: 100000, hash: 'SHA-256' },
-    key,
-    256
-  );
-  const digestHex = Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
-  return `pbkdf2$${saltHex}$${digestHex}`;
-}
-
-async function verifyPasswordPbkdf2(password: string, storedHash: string): Promise<boolean> {
-  const parts = storedHash.split('$');
-  if (parts.length !== 3 || parts[0] !== 'pbkdf2') return false;
-  const [, saltHex, expectedHex] = parts;
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt: enc.encode(saltHex), iterations: 100000, hash: 'SHA-256' },
-    key,
-    256
-  );
-  const candidateHex = Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
-  return candidateHex === expectedHex;
 }
 
 // In-memory fallback store (used only if both Local Bridge and Supabase are unavailable)

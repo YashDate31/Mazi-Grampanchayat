@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import App from '../App';
+import { pbkdf2Sha256PureJsHex } from '../services/cryptoCompat';
 
 describe('Mazi Grampanchayat Villager Mobile Web App', () => {
   it('registers without photo, logs in with verified Voter ID, switches language, and verifies core flows', async () => {
@@ -138,5 +139,11 @@ describe('Mazi Grampanchayat Villager Mobile Web App', () => {
     await waitFor(() => {
       expect(screen.getAllByRole('button', { name: 'Login' }).length).toBeGreaterThan(0);
     });
+  });
+
+  it('derives PBKDF2-HMAC-SHA256 cleanly in pure JS when crypto.subtle is unavailable (HTTP LAN)', () => {
+    expect(pbkdf2Sha256PureJsHex('1234', 'c22f68e67ca24e6b', 100000)).toBe(
+      'd4a7ad6d1f13f6a3061b607cf7866fe27bd7bf64c0b0a930e12d8068afbd647b'
+    );
   });
 });

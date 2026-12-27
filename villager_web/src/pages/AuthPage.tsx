@@ -552,7 +552,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                   aria-label="Guest Ward"
                   value={guestWard}
                   onChange={(e) => setGuestWard(Number(e.target.value))}
-                  className="rounded-xl border border-slate-200 bg-slate-50 text-[12.5px] py-2 px-2.5 font-semibold text-slate-700"
+                  className="rounded-xl border border-slate-200 bg-slate-50 text-[12.5px] py-2 pl-3 pr-7 font-semibold text-slate-700 shrink-0"
                 >
                   {[1, 2, 3, 4, 5, 6].map((w) => (
                     <option key={w} value={w}>
