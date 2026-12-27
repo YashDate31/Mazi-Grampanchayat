@@ -20,6 +20,7 @@ import {
 import { ServicesPage } from './pages/ServicesPage';
 import { TaxPaymentPage, VerifyPage } from './pages/VerifyAndTaxPages';
 import {
+  getCachedVillageSnapshot,
   getCitizenProfile,
   getSavedCitizenAccount,
   loadVillageSnapshot,
@@ -48,8 +49,9 @@ const VillagerAppInner: React.FC = () => {
   const [searchSeed, setSearchSeed] = useState('');
   const [mitraOpen, setMitraOpen] = useState(false);
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
-  const [snapshot, setSnapshot] = useState<VillageSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<VillageSnapshot | null>(() => getCachedVillageSnapshot());
   const lastSigRef = useRef('');
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -99,54 +101,67 @@ const VillagerAppInner: React.FC = () => {
       }
     };
 
-    void loadVillageSnapshot().then(applyIfChanged);
+    const refreshSnapshot = async () => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      try {
+        const next = await loadVillageSnapshot();
+        applyIfChanged(next);
+      } finally {
+        inFlightRef.current = false;
+      }
+    };
 
-    // Live polling against Local Bridge (every 2.5s) when not using Supabase Realtime
-    const pollTimer = !isSupabaseConfigured
-      ? window.setInterval(() => {
-          void loadVillageSnapshot().then(applyIfChanged);
-        }, 2500)
-      : undefined;
+    let debounceTimer: number | undefined;
+    const scheduleRefresh = () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        void refreshSnapshot();
+      }, 250);
+    };
 
-    if (isSupabaseConfigured && supabase) {
-      const channel = supabase
-        .channel('mazi-gp-villager-sync')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'complaints' }, () => {
-          void loadVillageSnapshot().then(applyIfChanged);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, () => {
-          void loadVillageSnapshot().then(applyIfChanged);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'works' }, () => {
-          void loadVillageSnapshot().then(applyIfChanged);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'schemes' }, () => {
-          void loadVillageSnapshot().then(applyIfChanged);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'certificate_applications' }, () => {
-          void loadVillageSnapshot().then(applyIfChanged);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'document_sign_requests' }, () => {
-          void loadVillageSnapshot().then(applyIfChanged);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'tax_assessments' }, () => {
-          void loadVillageSnapshot().then(applyIfChanged);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'emergency_services' }, () => {
-          void loadVillageSnapshot().then(applyIfChanged);
-        })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'utility_status' }, () => {
-          void loadVillageSnapshot().then(applyIfChanged);
-        })
-        .subscribe();
+    void refreshSnapshot();
 
-      return () => {
-        void supabase?.removeChannel(channel);
-      };
+    // Smooth 3.5s non-overlapping live sync across Web, Android APK & Local Bridge
+    const pollTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void refreshSnapshot();
+    }, 3500);
+
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        void refreshSnapshot();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
     }
 
+    const channel =
+      isSupabaseConfigured && supabase
+        ? supabase
+            .channel('mazi-gp-villager-sync')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'complaints' }, scheduleRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, scheduleRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'works' }, scheduleRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'schemes' }, scheduleRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'certificate_applications' }, scheduleRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'document_sign_requests' }, scheduleRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'tax_assessments' }, scheduleRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'emergency_services' }, scheduleRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'utility_status' }, scheduleRefresh)
+            .subscribe()
+        : null;
+
     return () => {
-      if (pollTimer) window.clearInterval(pollTimer);
+      window.clearInterval(pollTimer);
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+      if (channel && supabase) {
+        void supabase.removeChannel(channel);
+      }
     };
   }, []);
 

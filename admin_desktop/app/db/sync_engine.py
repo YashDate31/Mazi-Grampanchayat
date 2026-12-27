@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from dataclasses import dataclass
+from threading import Lock
 
 from app.db.models import utc_now_iso
 from app.db.sqlite_manager import SQLiteManager
@@ -37,9 +39,10 @@ class SyncEngine:
     def __init__(self, db: SQLiteManager, cloud: SupabaseGateway) -> None:
         self.db = db
         self.cloud = cloud
+        self._run_lock = Lock()
 
     def run_once(self) -> SyncStatusReport:
-        """Execute one push + pull cycle safely."""
+        """Execute one thread-safe push + parallel pull cycle without blocking UI."""
         pending = self.db.pending_sync_count()
         failed = self.db.failed_sync_count()
 
@@ -53,27 +56,28 @@ class SyncEngine:
                 message="Offline Demo Mode (local SQLite)",
             )
 
-        if not self.cloud.health_check():
+        with self._run_lock:
+            pushed = self._push_queue()
+            pulled, had_network = self._pull_cloud_updates_parallel()
+
+            if not had_network and not pushed and not self.cloud.health_check():
+                return SyncStatusReport(
+                    is_online=False,
+                    pushed_count=0,
+                    pulled_count=0,
+                    pending_count=self.db.pending_sync_count(),
+                    failed_count=self.db.failed_sync_count(),
+                    message="Offline — changes queued safely",
+                )
+
             return SyncStatusReport(
-                is_online=False,
-                pushed_count=0,
-                pulled_count=0,
-                pending_count=pending,
-                failed_count=failed,
-                message="Offline — changes queued safely",
+                is_online=True,
+                pushed_count=pushed,
+                pulled_count=pulled,
+                pending_count=self.db.pending_sync_count(),
+                failed_count=self.db.failed_sync_count(),
+                message=f"Online • Synced ({pushed}↑ / {pulled}↓)",
             )
-
-        pushed = self._push_queue()
-        pulled = self._pull_cloud_updates()
-
-        return SyncStatusReport(
-            is_online=True,
-            pushed_count=pushed,
-            pulled_count=pulled,
-            pending_count=self.db.pending_sync_count(),
-            failed_count=self.db.failed_sync_count(),
-            message=f"Online • Synced ({pushed}↑ / {pulled}↓)",
-        )
 
     def _push_queue(self) -> int:
         rows = self.db.query_all(
@@ -104,18 +108,34 @@ class SyncEngine:
         return pushed
 
     def _pull_cloud_updates(self) -> int:
+        pulled, _ = self._pull_cloud_updates_parallel()
+        return pulled
+
+    def _pull_cloud_updates_parallel(self) -> tuple[int, bool]:
         pulled = 0
+        any_network_ok = False
+        since_by_table: dict[str, str] = {}
         for table in self.SYNCED_TABLES:
             meta = self.db.query_one(
                 "SELECT last_pulled_at FROM sync_metadata WHERE entity_type = ?",
                 (table,),
             )
-            since = meta["last_pulled_at"] if meta else "1970-01-01T00:00:00+00:00"
-            try:
-                cloud_rows = self.cloud.pull_since(table, since)
-            except Exception:
-                continue
+            since_by_table[table] = meta["last_pulled_at"] if meta else "1970-01-01T00:00:00+00:00"
 
+        def _fetch_table(tbl: str) -> tuple[str, list[dict] | None]:
+            try:
+                return tbl, self.cloud.pull_since(tbl, since_by_table[tbl])
+            except Exception:
+                return tbl, None
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(_fetch_table, self.SYNCED_TABLES))
+
+        for table, cloud_rows in results:
+            if cloud_rows is None:
+                continue
+            any_network_ok = True
+            since = since_by_table[table]
             newest = since
             for row in cloud_rows:
                 # LWW guard: skip overwriting if a pending local mutation exists
@@ -153,7 +173,7 @@ class SyncEngine:
                     """,
                     (table, newest or utc_now_iso()),
                 )
-        return pulled
+        return pulled, any_network_ok
 
     def _resolve_local_id(self, table: str, cloud_id: str, unique_col: str, unique_val: str) -> str:
         existing = self.db.query_one(

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QResizeEvent
+from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
+from PySide6.QtGui import QCloseEvent, QResizeEvent
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QMainWindow, QStackedWidget, QTableWidget, QVBoxLayout, QWidget
 
 from app.config import AppSettings
@@ -15,7 +15,7 @@ from app.db.repositories.scheme_repo import SchemeRepository
 from app.db.repositories.scaffold_repos import ScaffoldRepositories
 from app.db.repositories.work_repo import WorkRepository
 from app.db.sqlite_manager import SQLiteManager
-from app.db.sync_engine import SyncEngine
+from app.db.sync_engine import SyncEngine, SyncStatusReport
 from app.i18n.translator import Translator
 from app.services.ai.base import AIService
 from app.services.pdf_service import PDFReportService
@@ -35,6 +35,28 @@ from app.ui.views.reports_view import ReportsView
 from app.ui.views.schemes_view import SchemesView
 from app.ui.views.settings_view import SettingsView
 from app.ui.views.works_view import WorksView
+
+
+class _SyncWorker(QObject):
+    finished = Signal(object)
+
+    def __init__(self, sync_engine: SyncEngine) -> None:
+        super().__init__()
+        self.sync_engine = sync_engine
+
+    def run(self) -> None:
+        try:
+            report = self.sync_engine.run_once()
+        except Exception as exc:
+            report = SyncStatusReport(
+                is_online=False,
+                pushed_count=0,
+                pulled_count=0,
+                pending_count=self.sync_engine.db.pending_sync_count(),
+                failed_count=self.sync_engine.db.failed_sync_count(),
+                message=f"Sync error: {str(exc)[:48]}",
+            )
+        self.finished.emit(report)
 
 
 class MainWindow(QMainWindow):
@@ -125,16 +147,20 @@ class MainWindow(QMainWindow):
         self.topbar.notifications_clicked.connect(self._show_overdue_alert)
 
         self._last_db_token = self.analytics_repo.db_change_token()
+        self._sync_in_flight = False
+        self._sync_thread: QThread | None = None
+        self._sync_worker: _SyncWorker | None = None
+
         self._watch_timer = QTimer(self)
         self._watch_timer.timeout.connect(self._check_external_updates)
-        self._watch_timer.start(3000)
+        self._watch_timer.start(2000)
 
         self._sync_timer = QTimer(self)
         self._sync_timer.timeout.connect(self.run_sync)
-        self._sync_timer.start(30000)
+        self._sync_timer.start(3500)
 
         self._refresh_bell()
-        self.run_sync()
+        QTimer.singleShot(150, self.run_sync)
 
     def _check_external_updates(self) -> None:
         token = self.analytics_repo.db_change_token()
@@ -192,10 +218,43 @@ class MainWindow(QMainWindow):
         self.topbar.update_bell_count(len(overdue))
 
     def run_sync(self) -> None:
-        report = self.sync_engine.run_once()
+        """Launch non-blocking background Supabase sync (zero UI freeze)."""
+        if self._sync_in_flight:
+            return
+        self._sync_in_flight = True
+        thread = QThread(self)
+        worker = _SyncWorker(self.sync_engine)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self._on_sync_finished)
+        worker.finished.connect(thread.quit)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        self._sync_thread = thread
+        self._sync_worker = worker
+        thread.start()
+
+    def _on_sync_finished(self, report: SyncStatusReport) -> None:
+        self._sync_in_flight = False
+        self._sync_thread = None
+        self._sync_worker = None
         self._last_online = report.is_online
         self._last_sync_msg = report.message
         self.topbar.update_sync_badge(report.is_online, report.message, report.pending_count)
+        if report.pulled_count > 0:
+            self._check_external_updates()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._watch_timer.stop()
+        self._sync_timer.stop()
+        if self._sync_thread is not None:
+            try:
+                if self._sync_thread.isRunning():
+                    self._sync_thread.quit()
+                    self._sync_thread.wait(1200)
+            except RuntimeError:
+                pass
+        super().closeEvent(event)
 
     def show_toast(self, message: str, kind: str = "success") -> None:
         self.toast.show_message(message, kind)

@@ -303,6 +303,13 @@ class DashboardView(QWidget):
         self.date_lbl.setText(datetime.now().strftime("%d %B %Y\n%A, %I:%M %p"))
 
     def refresh(self) -> None:
+        self.setUpdatesEnabled(False)
+        try:
+            self._refresh_inner()
+        finally:
+            self.setUpdatesEnabled(True)
+
+    def _refresh_inner(self) -> None:
         snap = self.analytics_repo.dashboard_snapshot()
         village = self.scaffold_repo.get_village_profile()
         is_mr = self.translator.lang == "mr"

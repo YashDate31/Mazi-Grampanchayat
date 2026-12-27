@@ -10,22 +10,34 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout
 
 
+_PIXMAP_CACHE: dict[str, QPixmap] = {}
+
+
 def pixmap_from_src(src: str) -> QPixmap | None:
-    """Load a QPixmap from either a local path or a base64 data:image URL."""
+    """Load and cache a QPixmap from either a local path or a base64 data:image URL."""
     if not src:
         return None
+    cached = _PIXMAP_CACHE.get(src)
+    if cached is not None and not cached.isNull():
+        return cached
+    pix: QPixmap | None = None
     if src.startswith("data:image/") and "," in src:
         try:
             raw = base64.b64decode(src.split(",", 1)[1])
-            pix = QPixmap()
-            if pix.loadFromData(raw):
-                return pix
+            candidate = QPixmap()
+            if candidate.loadFromData(raw):
+                pix = candidate
         except Exception:
             return None
-    if Path(src).exists():
-        pix = QPixmap(src)
-        return pix if not pix.isNull() else None
-    return None
+    elif Path(src).exists():
+        candidate = QPixmap(src)
+        if not candidate.isNull():
+            pix = candidate
+    if pix is not None:
+        if len(_PIXMAP_CACHE) >= 128:
+            _PIXMAP_CACHE.pop(next(iter(_PIXMAP_CACHE)))
+        _PIXMAP_CACHE[src] = pix
+    return pix
 
 
 class PhotoLightbox(QDialog):

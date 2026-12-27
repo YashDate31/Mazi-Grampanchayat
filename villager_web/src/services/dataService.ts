@@ -42,6 +42,33 @@ const GROQ_KEY = import.meta.env.VITE_GROQ_API_KEY?.trim() || '';
 const IS_TEST = import.meta.env.MODE === 'test';
 const PROFILE_STORAGE_KEY = 'mazi_gp_citizen_profile';
 const ACCOUNT_STORAGE_KEY = 'mazi_gp_citizen_account';
+const SNAPSHOT_CACHE_KEY = 'mazi_gp_snapshot_cache_v1';
+
+export function getCachedVillageSnapshot(): VillageSnapshot | null {
+  if (IS_TEST || typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(SNAPSHOT_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as VillageSnapshot) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedVillageSnapshot(snap: VillageSnapshot): void {
+  if (IS_TEST || typeof localStorage === 'undefined') return;
+  try {
+    // Strip large inline data URLs before caching so localStorage stays tiny & fast
+    const compact: VillageSnapshot = {
+      ...snap,
+      certificates: snap.certificates.map((c) => ({ ...c, issued_pdf_data_url: '', uploaded_docs: [] })),
+      sign_requests: snap.sign_requests.map((s) => ({ ...s, original_doc_data_url: '', signed_doc_data_url: '' })),
+      tax_assessments: (snap.tax_assessments || []).map((t) => ({ ...t, receipt_pdf_data_url: '' })),
+    };
+    localStorage.setItem(SNAPSHOT_CACHE_KEY, JSON.stringify(compact));
+  } catch {
+    // Ignore quota limits
+  }
+}
 
 export function getBridgeBaseUrl(): string {
   if (EXPLICIT_BRIDGE) return EXPLICIT_BRIDGE.replace(/\/+$/, '');
@@ -195,11 +222,28 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
         cfgRes,
       ] = await Promise.all([
         supabase.from('village_profile').select('*').limit(1).maybeSingle(),
-        supabase.from('complaints').select('*').order('created_at', { ascending: false }),
+        supabase
+          .from('complaints')
+          .select(
+            'id,ticket_number,citizen_id,citizen_name,citizen_phone,citizen_preferred_lang,ward,location_text,latitude,longitude,category,title,title_mr,description,description_mr,photo_urls,after_photo_urls,citizen_verified,priority,status,assigned_department,assigned_staff_id,sla_deadline,resolved_at,resolution_notes,citizen_rating,citizen_feedback,ai_summary_en,ai_summary_mr,ai_reasoning,is_ai_triaged,source_channel,created_at,updated_at'
+          )
+          .order('created_at', { ascending: false }),
         supabase.from('complaint_timeline').select('*').order('created_at', { ascending: true }),
         supabase.from('works').select('*').order('updated_at', { ascending: false }),
-        supabase.from('schemes').select('*').eq('is_active', true).order('updated_at', { ascending: false }),
-        supabase.from('notices').select('*').eq('status', 'Sent').order('created_at', { ascending: false }),
+        supabase
+          .from('schemes')
+          .select(
+            'id,name_en,name_mr,category,department,description_en,description_mr,eligibility_en,eligibility_mr,eligibility_tags,benefit_amount_text,required_documents_en,required_documents_mr,application_url,applications_count,is_active,created_at,updated_at'
+          )
+          .eq('is_active', true)
+          .order('updated_at', { ascending: false }),
+        supabase
+          .from('notices')
+          .select(
+            'id,title_en,title_mr,body_en,body_mr,sms_text_mr,sms_text_en,category,target_audience,channel,status,is_urgent,scheduled_at,sent_at,created_at,updated_at'
+          )
+          .eq('status', 'Sent')
+          .order('created_at', { ascending: false }),
         supabase.from('financial_transactions').select('*').order('tx_date', { ascending: false }),
         supabase.from('waste_schedules').select('*').order('ward', { ascending: true }),
         supabase.from('gram_sabha_meetings').select('*').order('meeting_date', { ascending: false }),
@@ -231,7 +275,7 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
         uploaded_docs: c.uploaded_docs || [],
       }));
 
-      return {
+      const snap: VillageSnapshot = {
         village: (vRes.data as VillageProfile) || SEED_VILLAGE,
         complaints: complaints.length ? complaints : memoryComplaints,
         works: (wRes.data as WorkItem[])?.length ? (wRes.data as WorkItem[]) : SEED_WORKS,
@@ -254,6 +298,8 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
         office_upi_id: cfgMap.get('office_upi_id') || 'grampanchayat.awasari@sbi',
         connectionMode: 'supabase',
       };
+      saveCachedVillageSnapshot(snap);
+      return snap;
     } catch {
       // Fall through to Local Bridge or Offline fallback
     }
