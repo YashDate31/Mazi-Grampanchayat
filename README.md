@@ -353,7 +353,7 @@ npx vitest run
 <div align="center">
 
 ### 🌾 Built with Purpose for Digital Bharat & Rural Self-Governance
-**Gram Panchayat Awasari Khurd** • *Tal. Ambegaon, Dist. Pune, Maharashtra*
+**Gram Panchayat Awasari Khurd** • *Tal. Ambegaon, Dist. Pune, Maharashtra**
 
 [![GitHub Repo](https://img.shields.io/badge/GitHub-YashDate31%2FMazi--Grampanchayat-065F46?style=for-the-badge&logo=github)](https://github.com/YashDate31/Mazi-Grampanchayat)
 
