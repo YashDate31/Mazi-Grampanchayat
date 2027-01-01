@@ -4,6 +4,7 @@
 <img src="docs/assets/hero-banner.svg" alt="Mazi Grampanchayat — Digital Village Governance OS" width="100%"/>
 
 <br/>
+hello
 
 <!-- Animated Bilingual Typing Tagline -->
 <a href="https://github.com/YashDate31/Mazi-Grampanchayat">
