@@ -105,10 +105,10 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ initialToken, onBack }) 
       </form>
 
       {checked && record && (
-        <div className="bg-emerald-50 border-2 border-emerald-500 rounded-xl p-4 space-y-2.5 shadow-sm">
-          <div className="flex items-center gap-2 text-emerald-800 font-bold text-[15px]">
-            <span className="material-symbols-outlined ms-filled text-emerald-600 text-[24px]">verified</span>
-            {lang === 'mr' ? 'अधिकृत प्रमाणित नोंदीशी जुळते ✓' : 'VERIFIED OFFICIAL RECORD ✓'}
+        <div className="bg-emerald-50 border-2 border-emerald-600 rounded-xl p-4 space-y-2.5 shadow-xs">
+          <div className="flex items-center gap-2 text-emerald-900 font-bold text-[15px]">
+            <span className="material-symbols-outlined ms-filled text-emerald-700 text-[24px]">verified</span>
+            {lang === 'mr' ? 'अधिकृत प्रमाणित नोंदीशी जुळते' : 'VERIFIED OFFICIAL RECORD'}
           </div>
           <div className="grid grid-cols-2 gap-2 text-[12.5px] bg-white/80 rounded-lg p-3 border border-emerald-200">
             <div>
@@ -142,16 +142,18 @@ export const VerifyPage: React.FC<VerifyPageProps> = ({ initialToken, onBack }) 
               <div className="font-mono text-[11px] text-on-surface-variant break-all">{record.hash_token}</div>
             </div>
           </div>
-          <div className="text-[11px] text-emerald-800">
-            🏛️ {record.village} • {lang === 'mr' ? 'जारी दिनांक:' : 'Issued:'} {record.issued_at.slice(0, 10)}
+          <div className="flex items-center gap-1.5 text-[11px] text-emerald-800 font-medium">
+            <span className="material-symbols-outlined text-[15px]">account_balance</span>
+            <span>{record.village} • {lang === 'mr' ? 'जारी दिनांक:' : 'Issued:'} {record.issued_at.slice(0, 10)}</span>
           </div>
         </div>
       )}
 
       {checked && !record && (
-        <div className="bg-tile-rose border border-error/40 rounded-xl p-4 text-center space-y-1">
-          <div className="text-error font-bold text-[14px]">
-            ❌ {lang === 'mr' ? 'नोंद सापडली नाही' : 'No Matching Record Found'}
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-center space-y-1">
+          <div className="inline-flex items-center gap-1.5 text-error font-bold text-[14px]">
+            <span className="material-symbols-outlined text-[18px]">error</span>
+            {lang === 'mr' ? 'नोंद सापडली नाही' : 'No Matching Record Found'}
           </div>
           <p className="text-[12px] text-on-surface-variant">
             {lang === 'mr'
@@ -281,9 +283,10 @@ export const TaxPaymentPage: React.FC<TaxPaymentPageProps> = ({
           </div>
           <a
             href={`upi://pay?pa=${encodeURIComponent(officeUpiId)}&pn=${encodeURIComponent(villageName)}&am=${Number(activeTax.house_tax) + Number(activeTax.water_tax)}&cu=INR&tn=${encodeURIComponent(`Tax ${activeTax.property_no}`)}`}
-            className="block text-center py-2 rounded-lg bg-emerald-700 text-white text-[13px] font-bold"
+            className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-emerald-800 text-white text-[13px] font-bold"
           >
-            📲 {lang === 'mr' ? 'UPI ॲप उघडा (GPay / PhonePe)' : 'Open UPI App (GPay / PhonePe)'}
+            <span className="material-symbols-outlined text-[18px]">qr_code_2</span>
+            {lang === 'mr' ? 'UPI ॲप उघडा (GPay / PhonePe)' : 'Open UPI App (GPay / PhonePe)'}
           </a>
           <div className="space-y-1">
             <label className="text-[12px] font-semibold text-on-surface-variant">
@@ -303,7 +306,7 @@ export const TaxPaymentPage: React.FC<TaxPaymentPageProps> = ({
             disabled={submitting || !utrInput.trim()}
             className="w-full py-2.5 rounded-lg bg-primary text-on-primary text-[13.5px] font-bold"
           >
-            {submitting ? '...' : lang === 'mr' ? 'पेमेंट तपशील पाठवा ✓' : 'Submit UPI Reference ✓'}
+            {submitting ? '...' : lang === 'mr' ? 'पेमेंट तपशील पाठवा' : 'Submit UPI Reference'}
           </button>
         </form>
       )}
@@ -351,15 +354,17 @@ export const TaxPaymentPage: React.FC<TaxPaymentPageProps> = ({
                     setActiveTax(t);
                     setUtrInput('');
                   }}
-                  className="w-full py-2 rounded-lg bg-primary text-on-primary text-[13px] font-bold"
+                  className="w-full py-2 rounded-lg bg-primary text-on-primary text-[13px] font-bold inline-flex items-center justify-center gap-1.5"
                 >
-                  💳 {lang === 'mr' ? `UPI द्वारे ₹${total} भरा` : `Pay ₹${total} via UPI`}
+                  <span className="material-symbols-outlined text-[17px]">payments</span>
+                  {lang === 'mr' ? `UPI द्वारे ₹${total} भरा` : `Pay ₹${total} via UPI`}
                 </button>
               )}
 
               {t.status === 'Verification Pending' && (
-                <div className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                  ⏳ {lang === 'mr' ? 'पडताळणी प्रलंबित' : 'Verification Pending'} • UTR: <b>{t.utr_ref}</b>
+                <div className="flex items-center gap-1.5 text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                  <span className="material-symbols-outlined text-[16px]">hourglass_top</span>
+                  <span>{lang === 'mr' ? 'पडताळणी प्रलंबित' : 'Verification Pending'} • UTR: <b>{t.utr_ref}</b></span>
                 </div>
               )}
 
@@ -369,17 +374,19 @@ export const TaxPaymentPage: React.FC<TaxPaymentPageProps> = ({
                     <a
                       href={t.receipt_pdf_data_url}
                       download={`${t.receipt_no || t.property_no}.pdf`}
-                      className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-[12px] font-bold"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-on-primary text-[12px] font-bold"
                     >
-                      ⬇ {lang === 'mr' ? 'पावती PDF डाउनलोड' : 'Download Receipt PDF'}
+                      <span className="material-symbols-outlined text-[16px]">download</span>
+                      {lang === 'mr' ? 'पावती PDF डाउनलोड' : 'Download Receipt PDF'}
                     </a>
                   )}
                   <button
                     type="button"
                     onClick={() => onVerifyReceipt(t.receipt_no || t.property_no)}
-                    className="px-3 py-1.5 rounded-lg border border-outline bg-surface text-[12px] font-semibold text-primary"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-outline bg-surface text-[12px] font-semibold text-primary"
                   >
-                    🔍 {lang === 'mr' ? 'पावती तपासा' : 'Verify Receipt'} ({t.receipt_no || t.property_no})
+                    <span className="material-symbols-outlined text-[16px]">verified_user</span>
+                    {lang === 'mr' ? 'पावती तपासा' : 'Verify Receipt'} ({t.receipt_no || t.property_no})
                   </button>
                 </div>
               )}

@@ -99,9 +99,10 @@ QFrame#Card, QFrame#KpiCard {
 }
 
 QFrame#WelcomeBanner {
-    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #D1FAE5, stop:0.65 #A7F3D0, stop:1 #ECFDF5);
-    border: 1px solid #6EE7B7;
-    border-radius: 14px;
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-left: 4px solid #065F46;
+    border-radius: 12px;
 }
 
 QLabel#PageTitle {

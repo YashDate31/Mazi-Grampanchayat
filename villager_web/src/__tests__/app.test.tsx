@@ -86,7 +86,7 @@ describe('Mazi Grampanchayat Villager Mobile Web App', () => {
 
     // Return Home & test One-Tap Voice Complaint modal
     fireEvent.click(screen.getByText('Home'));
-    fireEvent.click(screen.getByText('🎙️ Speak Complaint (One-Tap)'));
+    fireEvent.click(screen.getByText(/Speak Complaint \(One-Tap\)/i));
     const voiceInput = screen.getByPlaceholderText(/Water pipeline broken/i);
     fireEvent.change(voiceInput, { target: { value: 'Ward 4 water pipe broken near school' } });
     fireEvent.click(screen.getByText('Analyze with AI'));
@@ -101,7 +101,7 @@ describe('Mazi Grampanchayat Villager Mobile Web App', () => {
       expect(screen.getByText('Funds & Public Works')).toBeInTheDocument();
     });
     fireEvent.click(screen.getByText(/Main Village Road Asphalting/i));
-    fireEvent.click(screen.getByText('Verify Quality 👍'));
+    fireEvent.click(screen.getByText('Verify Quality'));
     await waitFor(() => {
       expect(screen.getByText(/audit vote was recorded/i)).toBeInTheDocument();
     });

@@ -84,7 +84,7 @@ class DashboardView(QWidget):
 
         date_card = QFrame()
         date_card.setFixedHeight(52)
-        date_card.setStyleSheet("background-color: #FFFFFF; border: 1px solid #A7F3D0; border-radius: 10px;")
+        date_card.setStyleSheet("background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px;")
         dc_lay = QHBoxLayout(date_card)
         dc_lay.setContentsMargins(12, 8, 14, 8)
         dc_lay.setSpacing(8)
@@ -314,7 +314,7 @@ class DashboardView(QWidget):
         village = self.scaffold_repo.get_village_profile()
         is_mr = self.translator.lang == "mr"
 
-        self.welcome_lbl.setText(f"{self.translator.tr('welcome_prefix')}, {self.session.full_name} 👋")
+        self.welcome_lbl.setText(f"{self.translator.tr('welcome_prefix')}, {self.session.full_name}")
         if is_mr:
             self.village_lbl.setText(
                 f"ग्रामपंचायत {village['village_name_mr']}, ता. {village['taluka_mr']}, जि. {village['district_mr']}"

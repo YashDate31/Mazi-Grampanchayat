@@ -674,8 +674,8 @@ class FinanceView(QWidget):
         self.tax_table.setColumnWidth(2, 70)
         self.tax_table.setColumnWidth(3, 145)
         self.tax_table.setColumnWidth(4, 170)
-        self.tax_table.setColumnWidth(5, 145)
-        self.tax_table.setColumnWidth(6, 175)
+        self.tax_table.setColumnWidth(5, 155)
+        self.tax_table.setColumnWidth(6, 195)
         tax_lay.addWidget(self.tax_table)
         self.tabs.addTab(tax_tab, "🏠 House && Water Tax (UPI)")
 
@@ -733,16 +733,17 @@ class FinanceView(QWidget):
             }
             self.tax_table.setCellWidget(i, 5, badge_cell(t["status"], st_map.get(t["status"], t["status"])))
             act_btn = QPushButton()
+            act_btn.setMinimumHeight(34)
             if t["status"] == "Verification Pending":
-                act_btn.setText("✅ Verify && Receipt")
+                act_btn.setText("Verify && Receipt")
                 act_btn.setObjectName("PrimaryBtn")
                 act_btn.clicked.connect(lambda _=False, row=t: self._verify_and_issue_tax(row))
             elif t["status"] == "Unpaid":
-                act_btn.setText("💵 Collect && Receipt")
+                act_btn.setText("Collect && Receipt")
                 act_btn.setObjectName("SecondaryBtn")
                 act_btn.clicked.connect(lambda _=False, row=t: self._collect_and_issue_tax(row))
             else:
-                act_btn.setText("📄 Open Receipt")
+                act_btn.setText("Open Receipt")
                 act_btn.setObjectName("SecondaryBtn")
                 act_btn.clicked.connect(lambda _=False, row=t: self._open_tax_receipt(row))
             self.tax_table.setCellWidget(i, 6, act_btn)

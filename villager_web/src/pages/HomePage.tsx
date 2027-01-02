@@ -29,42 +29,41 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 1. Scenic Village Header Greeting Banner (matching Stitch code.html) */}
-      <section className="relative overflow-hidden bg-primary-container border-b border-outline">
-        <img
-          src="/images/village-banner.svg"
-          alt={villageName}
-          className="absolute inset-0 w-full h-full object-cover object-right opacity-90"
+      {/* 1. Official Civic Portal Banner */}
+      <section className="relative bg-[#064E3B] text-white border-b border-emerald-950/30">
+        <div
+          className="h-[3px] w-full"
+          style={{ background: 'linear-gradient(90deg, #EA580C 0%, #FFFFFF 50%, #16A34A 100%)' }}
         />
-        <div className="relative z-10 bg-gradient-to-r from-primary-container via-primary-container/90 to-primary-container/30 px-4 pt-4 pb-8">
+        <div className="px-4 pt-4 pb-9">
           <div className="flex items-start justify-between gap-2 mb-1">
-            <h1 className="text-[28px] leading-[36px] font-bold text-on-surface tracking-tight">
+            <h1 className="text-[24px] leading-[32px] font-bold text-white tracking-tight">
               {t('greeting')}
             </h1>
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-surface-container border border-outline shadow-sm shrink-0">
-              <span className="material-symbols-outlined ms-filled text-primary text-[16px]" aria-hidden="true">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/12 border border-white/25 shrink-0">
+              <span className="material-symbols-outlined ms-filled text-amber-300 text-[15px]" aria-hidden="true">
                 location_on
               </span>
-              <span className="text-[12px] font-semibold text-on-surface">{villageName}</span>
+              <span className="text-[11.5px] font-semibold text-white">{villageName}</span>
             </span>
           </div>
-          <p className="text-[14px] leading-[21px] text-on-surface-variant max-w-[260px]">
+          <p className="text-[13px] leading-[19px] text-emerald-100 max-w-[290px]">
             {t('welcomeSub')}
           </p>
         </div>
       </section>
 
-      <div className="px-4 flex flex-col gap-4 -mt-7 relative z-20">
-        {/* 2. Rounded Search Bar with Voice Mic */}
+      <div className="px-4 flex flex-col gap-3.5 -mt-6 relative z-20">
+        {/* 2. Search Bar + Voice Complaint Shortcut */}
         <form
           role="search"
           onSubmit={(e) => {
             e.preventDefault();
             onSearchSubmit(searchText);
           }}
-          className="w-full flex items-center gap-2 min-h-[48px] px-4 rounded-full bg-surface-container border border-outline shadow-sm focus-within:border-primary"
+          className="w-full flex items-center gap-2 min-h-[46px] px-3.5 rounded-xl bg-white border border-slate-200 shadow-sm focus-within:border-emerald-700"
         >
-          <span className="material-symbols-outlined text-muted text-[20px] shrink-0" aria-hidden="true">
+          <span className="material-symbols-outlined text-slate-400 text-[20px] shrink-0" aria-hidden="true">
             search
           </span>
           <input
@@ -73,12 +72,14 @@ export const HomePage: React.FC<HomePageProps> = ({
             onChange={(e) => setSearchText(e.target.value)}
             aria-label={t('searchPlaceholder')}
             placeholder={t('searchPlaceholder')}
-            className="w-full bg-transparent border-0 p-0 text-[14px] text-on-surface placeholder:text-muted focus:ring-0"
+            className="w-full bg-transparent border-0 p-0 text-[13.5px] text-on-surface placeholder:text-slate-400 focus:ring-0"
           />
-          {isVoiceInputSupported() && (
-            <button
-              type="button"
-              onClick={() => {
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenVoiceReport) {
+                onOpenVoiceReport();
+              } else if (isVoiceInputSupported()) {
                 setListening(true);
                 startVoiceInput(
                   lang,
@@ -88,46 +89,46 @@ export const HomePage: React.FC<HomePageProps> = ({
                   },
                   () => setListening(false)
                 );
-              }}
-              aria-label="Voice Search"
-              className={`inline-flex items-center justify-center w-9 h-9 rounded-full shrink-0 transition-colors ${
-                listening ? 'bg-error text-white' : 'text-on-surface-variant hover:bg-primary-container hover:text-primary'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                mic
-              </span>
-            </button>
-          )}
+              }
+            }}
+            aria-label="Voice Search"
+            className={`inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0 transition-colors ${
+              listening ? 'bg-error text-white' : 'text-emerald-700 hover:bg-emerald-50'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+              mic
+            </span>
+          </button>
         </form>
 
-        {/* 2B. Feature #3: One-Tap Marathi Voice Complaint Button */}
+        {/* 2B. One-Tap Voice Complaint Desk Button */}
         <button
           type="button"
           onClick={() => onOpenVoiceReport?.()}
-          className="w-full rounded-xl bg-gradient-to-r from-primary to-[#1b7a4a] text-on-primary px-4 py-3 shadow-sm flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
+          className="w-full rounded-xl bg-white border border-slate-200 border-l-4 border-l-[#065F46] text-on-surface px-3.5 py-3 shadow-xs flex items-center justify-between gap-3 hover:border-emerald-700/50 active:scale-[0.99] transition-all"
         >
           <div className="flex items-center gap-3 text-left">
-            <span className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[22px]">mic</span>
+            <span className="w-10 h-10 rounded-lg bg-[#065F46] text-white flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[21px]">mic</span>
             </span>
             <div>
-              <div className="text-[14.5px] font-bold leading-tight">{t('voiceReportBtn')}</div>
-              <div className="text-[11.5px] opacity-90">{t('voiceReportSub')}</div>
+              <div className="text-[14px] font-bold leading-tight text-slate-900">{t('voiceReportBtn')}</div>
+              <div className="text-[11.5px] text-slate-500 mt-0.5">{t('voiceReportSub')}</div>
             </div>
           </div>
-          <span className="material-symbols-outlined text-[20px]">arrow_forward</span>
+          <span className="material-symbols-outlined text-emerald-700 text-[20px]">arrow_forward</span>
         </button>
 
-        {/* 2C. Feature #6: Live Village Utility Status + 1-Tap SOS */}
-        <section aria-label={t('utilityStripTitle')} className="bg-surface-container border border-outline rounded-xl p-3 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-bold text-on-surface">{t('utilityStripTitle')}</span>
+        {/* 2C. Live Village Utility Status + Quick Office Links */}
+        <section aria-label={t('utilityStripTitle')} className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5 shadow-xs">
+          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+            <span className="text-[12px] font-bold text-slate-800">{t('utilityStripTitle')}</span>
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => onNavigate('emergency')}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-tile-rose text-error text-[10.5px] font-bold"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 border border-red-200 text-red-700 text-[10.5px] font-bold"
               >
                 <span className="material-symbols-outlined text-[13px]">emergency</span>
                 {lang === 'mr' ? 'आपत्कालीन सेवा' : 'Emergency'}
@@ -135,10 +136,18 @@ export const HomePage: React.FC<HomePageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('signing')}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary-container text-primary text-[10.5px] font-bold"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10.5px] font-bold"
               >
                 <span className="material-symbols-outlined text-[13px]">draw</span>
                 {lang === 'mr' ? 'ई-स्वाक्षरी' : 'E-Sign'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('tax')}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[10.5px] font-bold"
+              >
+                <span className="material-symbols-outlined text-[13px]">payments</span>
+                {lang === 'mr' ? 'कर भरणा' : 'Pay Tax'}
               </button>
             </div>
           </div>
@@ -146,17 +155,17 @@ export const HomePage: React.FC<HomePageProps> = ({
             {(snapshot.utilities || []).slice(0, 3).map((u) => {
               const badgeColor =
                 u.status === 'Normal'
-                  ? 'bg-primary-container text-primary'
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                   : u.status === 'Maintenance'
-                    ? 'bg-warning-container text-warning'
-                    : 'bg-tile-rose text-error';
+                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                    : 'bg-red-50 text-red-700 border border-red-200';
               return (
                 <div
                   key={u.id}
                   title={lang === 'mr' ? u.detail_mr : u.detail_en}
-                  className="rounded-lg bg-surface border border-outline-variant p-2 flex flex-col gap-1"
+                  className="rounded-lg bg-slate-50 border border-slate-200 p-2 flex flex-col gap-1"
                 >
-                  <div className="text-[11px] font-bold text-on-surface truncate">
+                  <div className="text-[11px] font-bold text-slate-800 truncate">
                     {lang === 'mr' ? u.label_mr : u.label_en}
                   </div>
                   <span className={`self-start px-1.5 py-0.5 rounded text-[10px] font-bold ${badgeColor}`}>
@@ -168,74 +177,74 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </section>
 
-        {/* 3. 2x2 Quick Service Grid */}
+        {/* 3. 2x2 Citizen Services Grid */}
         <section aria-label="Quick Services">
-          <div className="grid grid-cols-2 gap-3 items-stretch">
+          <div className="grid grid-cols-2 gap-2.5 items-stretch">
             <button
               type="button"
               onClick={() => onNavigate('complaints')}
-              className="text-left h-full bg-tile-rose border border-outline rounded-lg p-3 flex flex-col justify-between gap-2 active:scale-[0.98] transition-transform"
+              className="text-left h-full bg-white border border-slate-200 hover:border-emerald-700/50 rounded-xl p-3 flex flex-col justify-between gap-2.5 shadow-xs active:scale-[0.98] transition-all"
             >
               <div className="flex items-center justify-between w-full">
-                <span className="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-tile-rose-accent shadow-sm">
+                <span className="w-9 h-9 rounded-lg bg-red-50 border border-red-100 flex items-center justify-center text-red-700">
                   <span className="material-symbols-outlined ms-filled text-[20px]">campaign</span>
                 </span>
-                <span className="material-symbols-outlined text-tile-rose-accent text-[20px]">chevron_right</span>
+                <span className="material-symbols-outlined text-slate-400 text-[18px]">chevron_right</span>
               </div>
               <div>
-                <h2 className="text-[15px] font-semibold text-on-surface">{t('tile1Title')}</h2>
-                <p className="text-[12px] text-on-surface-variant leading-snug">{t('tile1Sub')}</p>
+                <h2 className="text-[14.5px] font-bold text-slate-900">{t('tile1Title')}</h2>
+                <p className="text-[11.5px] text-slate-500 leading-snug mt-0.5">{t('tile1Sub')}</p>
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('certificates')}
-              className="text-left h-full bg-tile-sky border border-outline rounded-lg p-3 flex flex-col justify-between gap-2 active:scale-[0.98] transition-transform"
+              className="text-left h-full bg-white border border-slate-200 hover:border-emerald-700/50 rounded-xl p-3 flex flex-col justify-between gap-2.5 shadow-xs active:scale-[0.98] transition-all"
             >
               <div className="flex items-center justify-between w-full">
-                <span className="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-tile-sky-accent shadow-sm">
+                <span className="w-9 h-9 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-700">
                   <span className="material-symbols-outlined ms-filled text-[20px]">description</span>
                 </span>
-                <span className="material-symbols-outlined text-tile-sky-accent text-[20px]">chevron_right</span>
+                <span className="material-symbols-outlined text-slate-400 text-[18px]">chevron_right</span>
               </div>
               <div>
-                <h2 className="text-[15px] font-semibold text-on-surface">{t('tile2Title')}</h2>
-                <p className="text-[12px] text-on-surface-variant leading-snug">{t('tile2Sub')}</p>
+                <h2 className="text-[14.5px] font-bold text-slate-900">{t('tile2Title')}</h2>
+                <p className="text-[11.5px] text-slate-500 leading-snug mt-0.5">{t('tile2Sub')}</p>
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('schemes')}
-              className="text-left h-full bg-tile-mint border border-outline rounded-lg p-3 flex flex-col justify-between gap-2 active:scale-[0.98] transition-transform"
+              className="text-left h-full bg-white border border-slate-200 hover:border-emerald-700/50 rounded-xl p-3 flex flex-col justify-between gap-2.5 shadow-xs active:scale-[0.98] transition-all"
             >
               <div className="flex items-center justify-between w-full">
-                <span className="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-tile-mint-accent shadow-sm">
+                <span className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-700">
                   <span className="material-symbols-outlined ms-filled text-[20px]">eco</span>
                 </span>
-                <span className="material-symbols-outlined text-tile-mint-accent text-[20px]">chevron_right</span>
+                <span className="material-symbols-outlined text-slate-400 text-[18px]">chevron_right</span>
               </div>
               <div>
-                <h2 className="text-[15px] font-semibold text-on-surface">{t('tile3Title')}</h2>
-                <p className="text-[12px] text-on-surface-variant leading-snug">{t('tile3Sub')}</p>
+                <h2 className="text-[14.5px] font-bold text-slate-900">{t('tile3Title')}</h2>
+                <p className="text-[11.5px] text-slate-500 leading-snug mt-0.5">{t('tile3Sub')}</p>
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('works')}
-              className="text-left h-full bg-tile-amber border border-outline rounded-lg p-3 flex flex-col justify-between gap-2 active:scale-[0.98] transition-transform"
+              className="text-left h-full bg-white border border-slate-200 hover:border-emerald-700/50 rounded-xl p-3 flex flex-col justify-between gap-2.5 shadow-xs active:scale-[0.98] transition-all"
             >
               <div className="flex items-center justify-between w-full">
-                <span className="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-tile-amber-accent shadow-sm">
+                <span className="w-9 h-9 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-700">
                   <span className="material-symbols-outlined ms-filled text-[20px]">account_balance</span>
                 </span>
-                <span className="material-symbols-outlined text-tile-amber-accent text-[20px]">chevron_right</span>
+                <span className="material-symbols-outlined text-slate-400 text-[18px]">chevron_right</span>
               </div>
               <div>
-                <h2 className="text-[15px] font-semibold text-on-surface">{t('tile4Title')}</h2>
-                <p className="text-[12px] text-on-surface-variant leading-snug">{t('tile4Sub')}</p>
+                <h2 className="text-[14.5px] font-bold text-slate-900">{t('tile4Title')}</h2>
+                <p className="text-[11.5px] text-slate-500 leading-snug mt-0.5">{t('tile4Sub')}</p>
               </div>
             </button>
           </div>
