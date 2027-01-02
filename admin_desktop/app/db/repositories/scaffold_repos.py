@@ -39,6 +39,9 @@ class ScaffoldRepositories:
             """,
             (name_en, name_mr, taluka_en, district_en, utc_now_iso()),
         )
+        vp = self.db.query_one("SELECT * FROM village_profile LIMIT 1")
+        if vp:
+            self.db.enqueue_sync("village_profile", vp["id"], "UPSERT", dict(vp))
 
     # --- Certificate Applications ---
     def list_certificates(self, search: str = "", status: str = "All") -> list[dict[str, Any]]:
@@ -453,8 +456,24 @@ class ScaffoldRepositories:
         )
         row = self.db.query_one("SELECT * FROM works WHERE id = ?", (work_id,))
         if row:
+            photos = json.loads(row.get("photo_urls_json") or "[]")
             self.db.enqueue_sync("works", work_id, "UPSERT", {
                 "id": work_id,
+                "work_code": row["work_code"],
+                "title_en": row["title_en"],
+                "title_mr": row["title_mr"],
+                "location_text": row["location_text"],
+                "ward": row["ward"],
+                "department": row["department"],
+                "contractor_name": row.get("contractor_name", ""),
+                "estimated_cost": row["estimated_cost"],
+                "amount_spent": row.get("amount_spent", 0),
+                "financial_year": row.get("financial_year", "2026-27"),
+                "start_date": row["start_date"],
+                "expected_end_date": row["expected_end_date"],
+                "progress_percent": row.get("progress_percent", 0),
+                "status": row["status"],
+                "photo_urls": [p for p in photos if str(p).startswith(("http://", "https://", "data:"))],
                 "verified_votes": row["verified_votes"],
                 "flagged_votes": row["flagged_votes"],
                 "updated_at": row["updated_at"],

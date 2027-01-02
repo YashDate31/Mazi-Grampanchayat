@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { StatusPill } from '../components/StatusPill';
 import { useLanguage } from '../context/LanguageContext';
 import { auditWorkQuality, createCertificateRequest, getCitizenProfile } from '../services/dataService';
+import { readAndCompressAttachment } from '../utils/fileCompression';
 import type {
   CertificateApplication,
   FinancialTransaction,
@@ -23,15 +24,6 @@ const CERT_DOC_REQUIREMENTS: Record<string, string[]> = {
   'हयातीचा दाखला (Living Certificate)': ['स्वतःचा फोटो', 'पेन्शन / ओळखपत्र प्रत'],
   'उत्पन्न शिफारस दाखला (Income)': ['रेशन कार्ड प्रत', 'स्वयंघोषणा पत्र'],
 };
-
-async function readDocAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = () => resolve('');
-    reader.readAsDataURL(file);
-  });
-}
 
 /* ============================================================================
    1. CERTIFICATES APPLY & TRACKER (With Doc Upload + Official Signed PDF)
@@ -125,23 +117,29 @@ export const CertificatesPage: React.FC<{
             multiple
             accept="image/*,application/pdf"
             onChange={async (e) => {
+              setErrorMsg('');
               const files = Array.from(e.target.files || []);
-              const loaded = await Promise.all(
-                files.map(async (f) => ({
-                  name: f.name,
-                  data_url: await readDocAsDataUrl(f),
-                  status: 'Pending' as const,
-                }))
-              );
-              setUploadedDocs((prev) => [...prev, ...loaded]);
+              const loaded: UploadedCertificateDoc[] = [];
+              for (const f of files) {
+                const res = await readAndCompressAttachment(f, lang);
+                if (res.error) {
+                  setErrorMsg(res.error);
+                  continue;
+                }
+                loaded.push({ name: f.name, data_url: res.dataUrl, status: 'Pending' as const });
+              }
+              if (loaded.length) {
+                setUploadedDocs((prev) => [...prev, ...loaded]);
+              }
             }}
             className="block w-full pt-1 text-[11.5px] text-on-surface-variant"
           />
           {uploadedDocs.length > 0 && (
             <div className="flex flex-wrap gap-1 pt-1">
               {uploadedDocs.map((doc, idx) => (
-                <span key={`${doc.name}-${idx}`} className="px-2 py-0.5 rounded-full bg-primary-container text-primary text-[10.5px] font-semibold">
-                  📎 {doc.name}
+                <span key={`${doc.name}-${idx}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-container text-primary text-[10.5px] font-semibold">
+                  <span className="material-symbols-outlined text-[12px]">attach_file</span>
+                  {doc.name}
                 </span>
               ))}
             </div>

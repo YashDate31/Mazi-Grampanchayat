@@ -3,19 +3,11 @@ import { StatusPill } from '../components/StatusPill';
 import { useLanguage } from '../context/LanguageContext';
 import { createSignRequest, getCitizenProfile } from '../services/dataService';
 import type { DocumentSignRequest } from '../types/database';
+import { readAndCompressAttachment } from '../utils/fileCompression';
 
 interface DocSigningPageProps {
   requests: DocumentSignRequest[];
   onCreated: (req: DocumentSignRequest) => void;
-}
-
-async function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = () => resolve('');
-    reader.readAsDataURL(file);
-  });
 }
 
 export const DocSigningPage: React.FC<DocSigningPageProps> = ({ requests, onCreated }) => {
@@ -117,12 +109,23 @@ export const DocSigningPage: React.FC<DocSigningPageProps> = ({ requests, onCrea
             onChange={async (e) => {
               const f = e.target.files?.[0];
               if (!f) return;
+              setErr('');
+              const res = await readAndCompressAttachment(f, lang);
+              if (res.error) {
+                setErr(res.error);
+                return;
+              }
               setFileName(f.name);
-              setFileDataUrl(await readFileAsDataUrl(f));
+              setFileDataUrl(res.dataUrl);
             }}
             className="block w-full text-[12px] text-on-surface-variant"
           />
-          {fileName && <div className="text-[11px] text-primary font-semibold mt-1">📎 {fileName}</div>}
+          {fileName && (
+            <div className="inline-flex items-center gap-1 text-[11px] text-primary font-semibold mt-1">
+              <span className="material-symbols-outlined text-[14px]">attach_file</span>
+              {fileName}
+            </div>
+          )}
         </div>
 
         <textarea
@@ -138,7 +141,7 @@ export const DocSigningPage: React.FC<DocSigningPageProps> = ({ requests, onCrea
           disabled={submitting}
           className="w-full py-2.5 rounded-lg bg-primary text-on-primary text-[13.5px] font-bold disabled:opacity-60"
         >
-          {submitting ? '...' : lang === 'mr' ? 'स्वाक्षरीसाठी पाठवा ✍️' : 'Send for E-Sign ✍️'}
+          {submitting ? '...' : lang === 'mr' ? 'स्वाक्षरीसाठी पाठवा' : 'Send for E-Sign'}
         </button>
 
         {err && <div className="text-[12.5px] font-semibold text-error">{err}</div>}

@@ -1,4 +1,4 @@
-"""Offline-first background sync engine between local SQLite and Supabase."""
+"""Offline-first bidirectional background sync engine between local SQLite and Supabase."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from dataclasses import dataclass
 from threading import Lock
+from typing import Any
 
 from app.db.models import utc_now_iso
 from app.db.sqlite_manager import SQLiteManager
@@ -23,23 +24,30 @@ class SyncStatusReport:
 
 
 class SyncEngine:
-    """Processes sync_queue FIFO and pulls cloud deltas using LWW timestamps."""
+    """Processes sync_queue FIFO, bootstraps empty cloud tables, and pulls cloud deltas."""
 
     SYNCED_TABLES = (
-        "complaints",
+        "village_profile",
+        "utility_status",
+        "emergency_services",
         "works",
         "schemes",
         "notices",
+        "complaints",
         "certificate_applications",
         "document_sign_requests",
         "citizen_accounts",
         "tax_assessments",
+        "financial_transactions",
+        "waste_schedules",
+        "gram_sabha_meetings",
     )
 
     def __init__(self, db: SQLiteManager, cloud: SupabaseGateway) -> None:
         self.db = db
         self.cloud = cloud
         self._run_lock = Lock()
+        self._bootstrapped = False
 
     def run_once(self) -> SyncStatusReport:
         """Execute one thread-safe push + parallel pull cycle without blocking UI."""
@@ -58,6 +66,10 @@ class SyncEngine:
 
         with self._run_lock:
             pushed = self._push_queue()
+            if not self._bootstrapped:
+                pushed += self._bootstrap_cloud_from_local_if_empty()
+                self._bootstrapped = True
+
             pulled, had_network = self._pull_cloud_updates_parallel()
 
             if not had_network and not pushed and not self.cloud.health_check():
@@ -79,7 +91,87 @@ class SyncEngine:
                 message=f"Online • Synced ({pushed}↑ / {pulled}↓)",
             )
 
+    @staticmethod
+    def _cloud_urls_only(items: list[str]) -> list[str]:
+        return [u for u in items if str(u).startswith(("http://", "https://", "data:"))]
+
+    def _bootstrap_cloud_from_local_if_empty(self) -> int:
+        """Ensure a fresh Supabase project receives Admin's baseline village tables automatically."""
+        pushed = 0
+        try:
+            if not self.cloud.health_check():
+                return 0
+        except Exception:
+            return 0
+
+        def _sync_if_empty(table: str, rows: list[dict[str, Any]]) -> None:
+            nonlocal pushed
+            if not rows or not self.cloud.table_is_empty(table):
+                return
+            for r in rows:
+                try:
+                    self.cloud.upsert_row(table, r)
+                    pushed += 1
+                except Exception:
+                    continue
+
+        vp = self.db.query_all("SELECT * FROM village_profile LIMIT 1")
+        _sync_if_empty("village_profile", vp)
+
+        utl = self.db.query_all("SELECT * FROM utility_status")
+        _sync_if_empty("utility_status", utl)
+
+        emg = self.db.query_all("SELECT * FROM emergency_services")
+        for r in emg:
+            r["is_active"] = bool(r.get("is_active", 1))
+        _sync_if_empty("emergency_services", emg)
+
+        tax = self.db.query_all("SELECT * FROM tax_assessments")
+        _sync_if_empty("tax_assessments", tax)
+
+        fin = self.db.query_all(
+            "SELECT id,financial_year,tx_type,category,title,title_mr,amount,tx_date,reference_no,created_at,updated_at FROM financial_transactions"
+        )
+        _sync_if_empty("financial_transactions", fin)
+
+        wst = self.db.query_all("SELECT * FROM waste_schedules")
+        _sync_if_empty("waste_schedules", wst)
+
+        sab = self.db.query_all("SELECT * FROM gram_sabha_meetings")
+        for r in sab:
+            r["agenda_items"] = json.loads(r.pop("agenda_items_json", "[]") or "[]")
+            r["is_past"] = bool(r.get("is_past", 0))
+        _sync_if_empty("gram_sabha_meetings", sab)
+
+        ntc = self.db.query_all("SELECT * FROM notices")
+        for r in ntc:
+            r["is_urgent"] = bool(r.get("is_urgent", 0))
+        _sync_if_empty("notices", ntc)
+
+        wrk = self.db.query_all("SELECT * FROM works")
+        for r in wrk:
+            r["photo_urls"] = self._cloud_urls_only(json.loads(r.pop("photo_urls_json", "[]") or "[]"))
+        _sync_if_empty("works", wrk)
+
+        sch = self.db.query_all("SELECT * FROM schemes")
+        for r in sch:
+            r["eligibility_tags"] = json.loads(r.pop("eligibility_tags_json", "[]") or "[]")
+            r["required_documents_en"] = json.loads(r.pop("required_documents_en_json", "[]") or "[]")
+            r["required_documents_mr"] = json.loads(r.pop("required_documents_mr_json", "[]") or "[]")
+            r["is_active"] = bool(r.get("is_active", 1))
+        _sync_if_empty("schemes", sch)
+
+        return pushed
+
     def _push_queue(self) -> int:
+        # Recover legacy conflict-failed rows cleanly under the new natural-key dedup logic
+        self.db.execute(
+            """
+            UPDATE sync_queue
+            SET status = 'pending', retry_count = 0
+            WHERE status = 'failed' AND (last_error LIKE '%23505%' OR last_error LIKE '%57014%')
+            """
+        )
         rows = self.db.query_all(
             "SELECT * FROM sync_queue WHERE status = 'pending' ORDER BY id ASC LIMIT 50"
         )
@@ -100,7 +192,7 @@ class SyncEngine:
                 pushed += 1
             except Exception as exc:
                 retries = int(item["retry_count"]) + 1
-                new_status = "failed" if retries >= 5 else "pending"
+                new_status = "failed" if retries >= 8 else "pending"
                 self.db.execute(
                     "UPDATE sync_queue SET retry_count = ?, status = ?, last_error = ? WHERE id = ?",
                     (retries, new_status, str(exc)[:400], item["id"]),
@@ -120,7 +212,8 @@ class SyncEngine:
                 "SELECT last_pulled_at FROM sync_metadata WHERE entity_type = ?",
                 (table,),
             )
-            since_by_table[table] = meta["last_pulled_at"] if meta else "1970-01-01T00:00:00+00:00"
+            since = meta["last_pulled_at"] if meta else "1970-01-01T00:00:00+00:00"
+            since_by_table[table] = since
 
         def _fetch_table(tbl: str) -> tuple[str, list[dict] | None]:
             try:
@@ -131,14 +224,33 @@ class SyncEngine:
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(_fetch_table, self.SYNCED_TABLES))
 
+        handlers = {
+            "village_profile": self._upsert_local_village,
+            "utility_status": self._upsert_local_utility,
+            "emergency_services": self._upsert_local_emergency,
+            "works": self._upsert_local_work,
+            "schemes": self._upsert_local_scheme,
+            "notices": self._upsert_local_notice,
+            "complaints": self._upsert_local_complaint,
+            "certificate_applications": self._upsert_local_certificate,
+            "document_sign_requests": self._upsert_local_sign_request,
+            "citizen_accounts": self._upsert_local_citizen,
+            "tax_assessments": self._upsert_local_tax,
+            "financial_transactions": self._upsert_local_finance,
+            "waste_schedules": self._upsert_local_waste,
+            "gram_sabha_meetings": self._upsert_local_sabha,
+        }
+
         for table, cloud_rows in results:
             if cloud_rows is None:
                 continue
             any_network_ok = True
             since = since_by_table[table]
             newest = since
+            handler = handlers.get(table)
+            if not handler:
+                continue
             for row in cloud_rows:
-                # LWW guard: skip overwriting if a pending local mutation exists
                 pending_local = self.db.query_one(
                     "SELECT id FROM sync_queue WHERE entity_type = ? AND entity_id = ? AND status = 'pending'",
                     (table, row["id"]),
@@ -146,32 +258,22 @@ class SyncEngine:
                 if pending_local:
                     continue
                 try:
-                    if table == "complaints":
-                        self._upsert_local_complaint(row)
-                    elif table == "certificate_applications":
-                        self._upsert_local_certificate(row)
-                    elif table == "document_sign_requests":
-                        self._upsert_local_sign_request(row)
-                    elif table == "citizen_accounts":
-                        self._upsert_local_citizen(row)
-                    elif table == "tax_assessments":
-                        self._upsert_local_tax(row)
-                    elif table == "works":
-                        self._upsert_local_work_votes(row)
+                    handler(row)
                     pulled += 1
-                    if row.get("updated_at", "") > newest:
-                        newest = row["updated_at"]
+                    row_ts = str(row.get("updated_at") or "")
+                    if row_ts > newest:
+                        newest = row_ts
                 except Exception:
                     continue
 
-            if cloud_rows:
+            if cloud_rows and newest:
                 self.db.execute(
                     """
                     INSERT INTO sync_metadata (entity_type, last_pulled_at)
                     VALUES (?, ?)
                     ON CONFLICT(entity_type) DO UPDATE SET last_pulled_at = excluded.last_pulled_at
                     """,
-                    (table, newest or utc_now_iso()),
+                    (table, newest),
                 )
         return pulled, any_network_ok
 
@@ -182,6 +284,204 @@ class SyncEngine:
         )
         return str(existing["id"]) if existing else cloud_id
 
+    def _upsert_local_village(self, row: dict) -> None:
+        existing = self.db.query_one("SELECT id FROM village_profile LIMIT 1")
+        local_id = str(existing["id"]) if existing else row["id"]
+        self.db.execute(
+            """
+            INSERT INTO village_profile (
+                id, village_name_en, village_name_mr, taluka_en, taluka_mr,
+                district_en, district_mr, pincode, total_wards, helpline_phone, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                village_name_en = excluded.village_name_en,
+                village_name_mr = excluded.village_name_mr,
+                taluka_en = excluded.taluka_en,
+                district_en = excluded.district_en,
+                helpline_phone = excluded.helpline_phone,
+                updated_at = excluded.updated_at
+            """,
+            (
+                local_id,
+                row["village_name_en"],
+                row["village_name_mr"],
+                row["taluka_en"],
+                row["taluka_mr"],
+                row["district_en"],
+                row["district_mr"],
+                row.get("pincode") or "412405",
+                int(row.get("total_wards") or 6),
+                row.get("helpline_phone") or "",
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
+    def _upsert_local_utility(self, row: dict) -> None:
+        self.db.execute(
+            """
+            INSERT INTO utility_status (id, label_en, label_mr, status, detail_en, detail_mr, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                status = excluded.status,
+                detail_en = excluded.detail_en,
+                detail_mr = excluded.detail_mr,
+                updated_at = excluded.updated_at
+            """,
+            (
+                row["id"],
+                row["label_en"],
+                row["label_mr"],
+                row["status"],
+                row.get("detail_en") or "",
+                row.get("detail_mr") or "",
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
+    def _upsert_local_emergency(self, row: dict) -> None:
+        self.db.execute(
+            """
+            INSERT INTO emergency_services (
+                id, name_en, name_mr, category, contact_number, secondary_number,
+                address, ward, availability, notes, is_active, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                name_en = excluded.name_en,
+                name_mr = excluded.name_mr,
+                category = excluded.category,
+                contact_number = excluded.contact_number,
+                is_active = excluded.is_active,
+                updated_at = excluded.updated_at
+            """,
+            (
+                row["id"],
+                row["name_en"],
+                row["name_mr"],
+                row["category"],
+                row["contact_number"],
+                row.get("secondary_number") or "",
+                row.get("address") or "",
+                int(row.get("ward") or 0),
+                row.get("availability") or "24x7",
+                row.get("notes") or "",
+                1 if row.get("is_active", True) else 0,
+                row.get("created_at") or utc_now_iso(),
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
+    def _upsert_local_work(self, row: dict) -> None:
+        local_id = self._resolve_local_id("works", row["id"], "work_code", row["work_code"])
+        self.db.execute(
+            """
+            INSERT INTO works (
+                id, work_code, title_en, title_mr, location_text, ward, department,
+                contractor_name, estimated_cost, amount_spent, financial_year,
+                start_date, expected_end_date, progress_percent, status,
+                photo_urls_json, verified_votes, flagged_votes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                progress_percent = excluded.progress_percent,
+                amount_spent = excluded.amount_spent,
+                status = excluded.status,
+                verified_votes = excluded.verified_votes,
+                flagged_votes = excluded.flagged_votes,
+                updated_at = excluded.updated_at
+            """,
+            (
+                local_id,
+                row["work_code"],
+                row["title_en"],
+                row.get("title_mr") or row["title_en"],
+                row["location_text"],
+                int(row.get("ward") or 1),
+                row["department"],
+                row.get("contractor_name") or "",
+                float(row.get("estimated_cost") or 0),
+                float(row.get("amount_spent") or 0),
+                row.get("financial_year") or "2026-27",
+                str(row.get("start_date") or "2026-01-01")[:10],
+                str(row.get("expected_end_date") or "2026-12-31")[:10],
+                int(row.get("progress_percent") or 0),
+                row.get("status") or "In Progress",
+                json.dumps(row.get("photo_urls") or [], ensure_ascii=False),
+                int(row.get("verified_votes") or 0),
+                int(row.get("flagged_votes") or 0),
+                row.get("created_at") or utc_now_iso(),
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
+    def _upsert_local_scheme(self, row: dict) -> None:
+        self.db.execute(
+            """
+            INSERT INTO schemes (
+                id, name_en, name_mr, category, department, description_en, description_mr,
+                eligibility_en, eligibility_mr, eligibility_tags_json, benefit_amount_text,
+                required_documents_en_json, required_documents_mr_json, application_url,
+                applications_count, is_active, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                name_en = excluded.name_en,
+                name_mr = excluded.name_mr,
+                benefit_amount_text = excluded.benefit_amount_text,
+                is_active = excluded.is_active,
+                updated_at = excluded.updated_at
+            """,
+            (
+                row["id"],
+                row["name_en"],
+                row.get("name_mr") or row["name_en"],
+                row["category"],
+                row["department"],
+                row.get("description_en") or "",
+                row.get("description_mr") or "",
+                row.get("eligibility_en") or "",
+                row.get("eligibility_mr") or "",
+                json.dumps(row.get("eligibility_tags") or [], ensure_ascii=False),
+                row.get("benefit_amount_text") or "",
+                json.dumps(row.get("required_documents_en") or [], ensure_ascii=False),
+                json.dumps(row.get("required_documents_mr") or [], ensure_ascii=False),
+                row.get("application_url") or "",
+                int(row.get("applications_count") or 0),
+                1 if row.get("is_active", True) else 0,
+                row.get("created_at") or utc_now_iso(),
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
+    def _upsert_local_notice(self, row: dict) -> None:
+        self.db.execute(
+            """
+            INSERT INTO notices (
+                id, title_en, title_mr, body_en, body_mr, sms_text_mr, sms_text_en,
+                category, target_audience, channel, status, is_urgent, sent_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                title_en = excluded.title_en,
+                title_mr = excluded.title_mr,
+                status = excluded.status,
+                updated_at = excluded.updated_at
+            """,
+            (
+                row["id"],
+                row["title_en"],
+                row.get("title_mr") or row["title_en"],
+                row.get("body_en") or "",
+                row.get("body_mr") or "",
+                row.get("sms_text_mr") or "",
+                row.get("sms_text_en") or "",
+                row.get("category") or "General",
+                row.get("target_audience") or "All Villagers",
+                row.get("channel") or "Both",
+                row.get("status") or "Sent",
+                1 if row.get("is_urgent") else 0,
+                row.get("sent_at"),
+                row.get("created_at") or utc_now_iso(),
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
     def _upsert_local_complaint(self, row: dict) -> None:
         local_id = self._resolve_local_id("complaints", row["id"], "ticket_number", row["ticket_number"])
         self.db.execute(
@@ -189,14 +489,18 @@ class SyncEngine:
             INSERT INTO complaints (
                 id, ticket_number, citizen_name, citizen_phone, citizen_preferred_lang,
                 ward, location_text, category, title, title_mr, description, description_mr,
-                photo_urls_json, priority, status, assigned_department, sla_deadline,
-                resolved_at, resolution_notes, ai_summary_en, ai_summary_mr, ai_reasoning,
+                photo_urls_json, after_photo_urls_json, citizen_verified, priority, status,
+                assigned_department, sla_deadline, resolved_at, resolution_notes,
+                citizen_rating, citizen_feedback, ai_summary_en, ai_summary_mr, ai_reasoning,
                 is_ai_triaged, source_channel, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 status = excluded.status,
                 priority = excluded.priority,
                 assigned_department = excluded.assigned_department,
+                citizen_verified = excluded.citizen_verified,
+                citizen_rating = excluded.citizen_rating,
+                citizen_feedback = excluded.citizen_feedback,
                 resolved_at = excluded.resolved_at,
                 resolution_notes = excluded.resolution_notes,
                 updated_at = excluded.updated_at
@@ -215,19 +519,23 @@ class SyncEngine:
                 row["description"],
                 row.get("description_mr", ""),
                 json.dumps(row.get("photo_urls", []), ensure_ascii=False),
+                json.dumps(row.get("after_photo_urls", []), ensure_ascii=False),
+                1 if row.get("citizen_verified") is True else (0 if row.get("citizen_verified") is False else None),
                 row.get("priority", "Medium"),
                 row.get("status", "Pending"),
                 row.get("assigned_department", ""),
-                row["sla_deadline"],
+                row.get("sla_deadline") or utc_now_iso(),
                 row.get("resolved_at"),
                 row.get("resolution_notes", ""),
+                row.get("citizen_rating"),
+                row.get("citizen_feedback") or "",
                 row.get("ai_summary_en", ""),
                 row.get("ai_summary_mr", ""),
                 row.get("ai_reasoning", ""),
                 1 if row.get("is_ai_triaged") else 0,
                 row.get("source_channel", "web"),
-                row["created_at"],
-                row["updated_at"],
+                row.get("created_at") or utc_now_iso(),
+                row.get("updated_at") or utc_now_iso(),
             ),
         )
 
@@ -380,18 +688,84 @@ class SyncEngine:
             ),
         )
 
-    def _upsert_local_work_votes(self, row: dict) -> None:
+    def _upsert_local_finance(self, row: dict) -> None:
         self.db.execute(
             """
-            UPDATE works
-            SET verified_votes = ?, flagged_votes = ?, updated_at = ?
-            WHERE id = ? OR UPPER(work_code) = UPPER(?)
+            INSERT INTO financial_transactions (
+                id, financial_year, tx_type, category, title, title_mr, amount,
+                tx_date, reference_no, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                amount = excluded.amount,
+                title = excluded.title,
+                updated_at = excluded.updated_at
             """,
             (
-                int(row.get("verified_votes") or 0),
-                int(row.get("flagged_votes") or 0),
-                row.get("updated_at") or utc_now_iso(),
                 row["id"],
-                row.get("work_code") or "",
+                row.get("financial_year") or "2026-27",
+                row["tx_type"],
+                row["category"],
+                row["title"],
+                row.get("title_mr") or "",
+                float(row.get("amount") or 0),
+                str(row.get("tx_date") or "2026-01-01")[:10],
+                row.get("reference_no") or "",
+                row.get("created_at") or utc_now_iso(),
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
+    def _upsert_local_waste(self, row: dict) -> None:
+        self.db.execute(
+            """
+            INSERT INTO waste_schedules (
+                id, ward, area_name, collection_time, assigned_worker,
+                vehicle_number, status, schedule_date, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                status = excluded.status,
+                assigned_worker = excluded.assigned_worker,
+                updated_at = excluded.updated_at
+            """,
+            (
+                row["id"],
+                int(row.get("ward") or 1),
+                row["area_name"],
+                row["collection_time"],
+                row["assigned_worker"],
+                row.get("vehicle_number") or "",
+                row.get("status") or "Pending",
+                str(row.get("schedule_date") or "2026-01-01")[:10],
+                row.get("updated_at") or utc_now_iso(),
+            ),
+        )
+
+    def _upsert_local_sabha(self, row: dict) -> None:
+        self.db.execute(
+            """
+            INSERT INTO gram_sabha_meetings (
+                id, title_en, title_mr, meeting_type, meeting_date, venue,
+                agenda_items_json, resolutions_summary, attendance_count, is_past,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                resolutions_summary = excluded.resolutions_summary,
+                attendance_count = excluded.attendance_count,
+                is_past = excluded.is_past,
+                updated_at = excluded.updated_at
+            """,
+            (
+                row["id"],
+                row["title_en"],
+                row.get("title_mr") or row["title_en"],
+                row.get("meeting_type") or "Gram Sabha",
+                row["meeting_date"],
+                row.get("venue") or "Gram Panchayat Hall",
+                json.dumps(row.get("agenda_items") or [], ensure_ascii=False),
+                row.get("resolutions_summary") or "",
+                int(row.get("attendance_count") or 0),
+                1 if row.get("is_past") else 0,
+                row.get("created_at") or utc_now_iso(),
+                row.get("updated_at") or utc_now_iso(),
             ),
         )

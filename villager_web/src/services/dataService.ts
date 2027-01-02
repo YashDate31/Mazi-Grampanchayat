@@ -246,26 +246,41 @@ export async function loadVillageSnapshot(): Promise<VillageSnapshot> {
         uploaded_docs: c.uploaded_docs || [],
       }));
 
+      const validVillage = !vRes.error && vRes.data ? (vRes.data as VillageProfile) : SEED_VILLAGE;
+      const validWorks = !wRes.error ? ((wRes.data as WorkItem[]) || []) : memoryWorks;
+      const validSchemes = !sRes.error ? ((sRes.data as Scheme[]) || []) : SEED_SCHEMES;
+      const validNotices = !nRes.error ? ((nRes.data as Notice[]) || []) : SEED_NOTICES;
+      const validFinance = !fRes.error ? ((fRes.data as FinancialTransaction[]) || []) : SEED_FINANCE;
+      const validWaste = !wsRes.error ? ((wsRes.data as WasteSchedule[]) || []) : SEED_WASTE;
+      const validSabha = !sbRes.error ? ((sbRes.data as GramSabhaMeeting[]) || []) : SEED_SABHA;
+      const validUtilities = !utRes.error ? ((utRes.data as UtilityStatus[]) || []) : SEED_UTILITIES;
+      const validEmergency = !emgRes.error ? ((emgRes.data as EmergencyService[]) || []) : memoryEmergency;
+      const validSignRequests = !sigRes.error ? ((sigRes.data as DocumentSignRequest[]) || []) : memorySignRequests;
+      const validTax = !taxRes.error ? ((taxRes.data as TaxAssessment[]) || []) : memoryTaxAssessments;
+      const validComplaints = !cRes.error ? complaints : memoryComplaints;
+      const validCerts = !certRes.error ? certs : memoryCertificates;
+
+      if (!cRes.error) memoryComplaints = validComplaints;
+      if (!wRes.error) memoryWorks = validWorks;
+      if (!certRes.error) memoryCertificates = validCerts;
+      if (!emgRes.error) memoryEmergency = validEmergency;
+      if (!sigRes.error) memorySignRequests = validSignRequests;
+      if (!taxRes.error) memoryTaxAssessments = validTax;
+
       const snap: VillageSnapshot = {
-        village: (vRes.data as VillageProfile) || SEED_VILLAGE,
-        complaints: complaints.length ? complaints : memoryComplaints,
-        works: (wRes.data as WorkItem[])?.length ? (wRes.data as WorkItem[]) : SEED_WORKS,
-        schemes: (sRes.data as Scheme[])?.length ? (sRes.data as Scheme[]) : SEED_SCHEMES,
-        notices: (nRes.data as Notice[])?.length ? (nRes.data as Notice[]) : SEED_NOTICES,
-        certificates: certs.length ? certs : memoryCertificates,
-        finance: (fRes.data as FinancialTransaction[])?.length ? (fRes.data as FinancialTransaction[]) : SEED_FINANCE,
-        waste: (wsRes.data as WasteSchedule[])?.length ? (wsRes.data as WasteSchedule[]) : SEED_WASTE,
-        sabha: (sbRes.data as GramSabhaMeeting[])?.length ? (sbRes.data as GramSabhaMeeting[]) : SEED_SABHA,
-        utilities: (utRes.data as UtilityStatus[])?.length ? (utRes.data as UtilityStatus[]) : SEED_UTILITIES,
-        emergency_services: (emgRes.data as EmergencyService[])?.length
-          ? (emgRes.data as EmergencyService[])
-          : memoryEmergency,
-        sign_requests: (sigRes.data as DocumentSignRequest[])?.length
-          ? (sigRes.data as DocumentSignRequest[])
-          : memorySignRequests,
-        tax_assessments: (taxRes.data as TaxAssessment[])?.length
-          ? (taxRes.data as TaxAssessment[])
-          : memoryTaxAssessments,
+        village: validVillage,
+        complaints: validComplaints,
+        works: validWorks,
+        schemes: validSchemes,
+        notices: validNotices,
+        certificates: validCerts,
+        finance: validFinance,
+        waste: validWaste,
+        sabha: validSabha,
+        utilities: validUtilities,
+        emergency_services: validEmergency,
+        sign_requests: validSignRequests,
+        tax_assessments: validTax,
         office_upi_id: cfgMap.get('office_upi_id') || 'grampanchayat.awasari@sbi',
         connectionMode: 'supabase',
       };
@@ -404,11 +419,13 @@ export async function createCitizenComplaint(input: {
     try {
       const { timeline: _tl, ...dbRow } = newComplaint;
       void _tl;
-      await supabase.from('complaints').insert({
+      const { error: cErr } = await supabase.from('complaints').insert({
         ...dbRow,
         source_channel: typeof window !== 'undefined' && window.location?.protocol === 'capacitor:' ? 'android' : 'web',
       });
-      await supabase.from('complaint_timeline').insert(timelineItem);
+      if (cErr) console.warn('Supabase complaint insert error:', cErr.message);
+      const { error: tlErr } = await supabase.from('complaint_timeline').insert(timelineItem);
+      if (tlErr) console.warn('Supabase timeline insert error:', tlErr.message);
     } catch {
       // Keep local fallback copy
     }
@@ -431,10 +448,11 @@ export async function saveComplaintFeedback(
     });
   } catch {
     if (isSupabaseConfigured && supabase) {
-      await supabase
+      const { error } = await supabase
         .from('complaints')
-        .update({ citizen_rating: rating, citizen_feedback: feedback })
+        .update({ citizen_rating: rating, citizen_feedback: feedback, updated_at: new Date().toISOString() })
         .eq('id', complaintId);
+      if (error) console.warn('Supabase feedback error:', error.message);
     }
   }
   memoryComplaints = memoryComplaints.map((c) =>
@@ -474,23 +492,21 @@ export async function createCertificateRequest(input: {
       applied_at: new Date().toISOString(),
     };
     if (isSupabaseConfigured && supabase) {
-      try {
-        await supabase.from('certificate_applications').insert({
-          id: item.id,
-          application_no: item.application_no,
-          applicant_name: item.applicant_name,
-          applicant_phone: item.applicant_phone,
-          ward: item.ward,
-          certificate_type: item.certificate_type,
-          submitted_doc_checklist: item.submitted_doc_checklist,
-          uploaded_docs: item.uploaded_docs || [],
-          status: item.status,
-          remarks: item.remarks,
-          applied_at: item.applied_at,
-        });
-      } catch {
-        // Fallback cleanly
-      }
+      const { error } = await supabase.from('certificate_applications').insert({
+        id: item.id,
+        application_no: item.application_no,
+        applicant_name: item.applicant_name,
+        applicant_phone: item.applicant_phone,
+        ward: item.ward,
+        certificate_type: item.certificate_type,
+        submitted_doc_checklist: item.submitted_doc_checklist,
+        uploaded_docs: item.uploaded_docs || [],
+        status: item.status,
+        remarks: item.remarks,
+        applied_at: item.applied_at,
+        updated_at: item.applied_at,
+      });
+      if (error) console.warn('Supabase certificate insert error:', error.message);
     }
     memoryCertificates = [item, ...memoryCertificates];
     return item;
@@ -537,11 +553,8 @@ export async function createSignRequest(input: {
       updated_at: now,
     };
     if (isSupabaseConfigured && supabase) {
-      try {
-        await supabase.from('document_sign_requests').insert(item);
-      } catch {
-        // Fallback cleanly
-      }
+      const { error } = await supabase.from('document_sign_requests').insert(item);
+      if (error) console.warn('Supabase sign request insert error:', error.message);
     }
     memorySignRequests = [item, ...memorySignRequests];
     return item;
@@ -650,10 +663,16 @@ export async function verifyComplaintResolution(
   } catch {
     const nextStatus = confirmed ? 'Resolved' : 'Pending';
     if (isSupabaseConfigured && supabase) {
-      await supabase
+      const { error } = await supabase
         .from('complaints')
-        .update({ status: nextStatus, citizen_verified: confirmed, resolution_notes: note || '' })
+        .update({
+          status: nextStatus,
+          citizen_verified: confirmed,
+          resolution_notes: note || '',
+          updated_at: new Date().toISOString(),
+        })
         .eq('id', complaintId);
+      if (error) console.warn('Supabase verify resolution error:', error.message);
     }
     memoryComplaints = memoryComplaints.map((c) =>
       c.id === complaintId
@@ -687,9 +706,10 @@ export async function auditWorkQuality(workId: string, verified: boolean): Promi
         .maybeSingle();
       if (current) {
         const patch = verified
-          ? { verified_votes: Number(current.verified_votes || 0) + 1 }
-          : { flagged_votes: Number(current.flagged_votes || 0) + 1 };
-        await supabase.from('works').update(patch).eq('id', workId);
+          ? { verified_votes: Number(current.verified_votes || 0) + 1, updated_at: new Date().toISOString() }
+          : { flagged_votes: Number(current.flagged_votes || 0) + 1, updated_at: new Date().toISOString() };
+        const { error } = await supabase.from('works').update(patch).eq('id', workId);
+        if (error) console.warn('Supabase work audit error:', error.message);
       }
     }
     memoryWorks = memoryWorks.map((w) => {
@@ -1086,7 +1106,12 @@ export async function submitTaxUpiPayment(
     const cleanUtr = utrRef.trim().toUpperCase();
     const { data: updated, error } = await supabase
       .from('tax_assessments')
-      .update({ paid_amount: paidAmount, utr_ref: cleanUtr, status: 'Verification Pending' })
+      .update({
+        paid_amount: paidAmount,
+        utr_ref: cleanUtr,
+        status: 'Verification Pending',
+        updated_at: new Date().toISOString(),
+      })
       .eq('id', taxId)
       .select('*')
       .maybeSingle();

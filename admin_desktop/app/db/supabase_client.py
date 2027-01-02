@@ -47,10 +47,50 @@ class SupabaseGateway:
         except Exception:
             return False
 
+    NATURAL_KEYS: dict[str, str] = {
+        "complaints": "ticket_number",
+        "works": "work_code",
+        "certificate_applications": "application_no",
+        "document_sign_requests": "request_no",
+        "citizen_accounts": "voter_id",
+        "tax_assessments": "property_no",
+    }
+
+    def table_is_empty(self, table: str) -> bool:
+        if not self._client:
+            return False
+        try:
+            res = self._client.table(table).select("id").limit(1).execute()
+            return len(res.data or []) == 0
+        except Exception:
+            return False
+
     def upsert_row(self, table: str, payload: dict[str, Any]) -> None:
         if not self._client:
             raise RuntimeError("Supabase client unavailable.")
-        self._client.table(table).upsert(payload).execute()
+        clean = dict(payload)
+        nat_col = self.NATURAL_KEYS.get(table)
+        if nat_col and clean.get(nat_col):
+            try:
+                existing = (
+                    self._client.table(table)
+                    .select("id")
+                    .ilike(nat_col, str(clean[nat_col]).strip())
+                    .limit(1)
+                    .execute()
+                )
+                if existing.data:
+                    clean["id"] = existing.data[0]["id"]
+            except Exception:
+                pass
+        # Shrink huge doc signing re-uploads when updating an already-stored request
+        if (
+            table == "document_sign_requests"
+            and clean.get("status") in ("Signed", "Rejected")
+            and len(str(clean.get("original_doc_data_url") or "")) > 350000
+        ):
+            clean.pop("original_doc_data_url", None)
+        self._client.table(table).upsert(clean).execute()
 
     def insert_row(self, table: str, payload: dict[str, Any]) -> None:
         if not self._client:

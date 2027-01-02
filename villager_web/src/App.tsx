@@ -74,6 +74,7 @@ const VillagerAppInner: React.FC = () => {
   useEffect(() => {
     const applyIfChanged = (next: VillageSnapshot) => {
       const sig = JSON.stringify({
+        v: [next.village?.village_name_en, next.village?.village_name_mr, next.village?.helpline_phone],
         c: next.complaints.map((x) => [
           x.id,
           x.status,
@@ -83,16 +84,16 @@ const VillagerAppInner: React.FC = () => {
           x.after_photo_urls?.length || 0,
         ]),
         w: next.works.map((x) => [x.id, x.progress_percent, x.status, x.verified_votes, x.flagged_votes]),
-        n: next.notices.map((x) => x.id),
-        s: next.schemes.map((x) => [x.id, x.is_active]),
-        cert: next.certificates.map((x) => [x.id, x.status, Boolean(x.issued_pdf_data_url)]),
-        f: next.finance.length,
-        sb: next.sabha.map((x) => [x.id, x.is_past]),
-        ws: next.waste.map((x) => [x.id, x.status]),
+        n: next.notices.map((x) => [x.id, x.updated_at]),
+        s: next.schemes.map((x) => [x.id, x.is_active, x.updated_at]),
+        cert: next.certificates.map((x) => [x.id, x.status, Boolean(x.issued_pdf_data_url), x.updated_at]),
+        f: next.finance.map((x) => [x.id, x.amount]),
+        sb: next.sabha.map((x) => [x.id, x.is_past, x.updated_at]),
+        ws: next.waste.map((x) => [x.id, x.status, x.updated_at]),
         ut: (next.utilities || []).map((x) => [x.id, x.status, x.updated_at]),
         emg: (next.emergency_services || []).map((x) => [x.id, x.contact_number, x.is_active]),
-        sig: (next.sign_requests || []).map((x) => [x.id, x.status, x.updated_at]),
-        tax: (next.tax_assessments || []).map((x) => [x.id, x.status, x.receipt_no]),
+        sig: (next.sign_requests || []).map((x) => [x.id, x.status, Boolean(x.signed_doc_data_url), x.updated_at]),
+        tax: (next.tax_assessments || []).map((x) => [x.id, x.status, x.utr_ref, x.receipt_no, Boolean(x.receipt_pdf_data_url)]),
         m: next.connectionMode,
       });
       if (sig !== lastSigRef.current) {
@@ -141,6 +142,7 @@ const VillagerAppInner: React.FC = () => {
       isSupabaseConfigured && supabase
         ? supabase
             .channel('mazi-gp-villager-sync')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'village_profile' }, scheduleRefresh)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'complaints' }, scheduleRefresh)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, scheduleRefresh)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'works' }, scheduleRefresh)
@@ -148,6 +150,9 @@ const VillagerAppInner: React.FC = () => {
             .on('postgres_changes', { event: '*', schema: 'public', table: 'certificate_applications' }, scheduleRefresh)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'document_sign_requests' }, scheduleRefresh)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'tax_assessments' }, scheduleRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'financial_transactions' }, scheduleRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'gram_sabha_meetings' }, scheduleRefresh)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'waste_schedules' }, scheduleRefresh)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'emergency_services' }, scheduleRefresh)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'utility_status' }, scheduleRefresh)
             .subscribe()

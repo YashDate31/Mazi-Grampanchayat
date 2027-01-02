@@ -735,8 +735,10 @@ class PDFReportService:
                 stamp_txt = f"Digitally Signed: {signed_by} ({signer_role}) | GP {v_en} | {signed_at} | ID: {sig_hash}"
                 draw.text((14, im.height + max(8, banner_h // 4)), stamp_txt, fill=(255, 255, 255, 255))
                 im = stamped
+            if im.width > 1200 or im.height > 1600:
+                im.thumbnail((1200, 1600), Image.Resampling.LANCZOS)
             buf = io.BytesIO()
-            im.convert("RGB").save(buf, format="PNG")
+            im.convert("RGB").save(buf, format="PNG", optimize=True, compress_level=9)
             out.write_bytes(buf.getvalue())
             data_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
             return out, data_url, sig_hash
