@@ -164,12 +164,13 @@ class SyncEngine:
         return pushed
 
     def _push_queue(self) -> int:
-        # Recover legacy conflict-failed rows cleanly under the new natural-key dedup logic
+        # Recover legacy conflict/null/timeout failed rows cleanly
         self.db.execute(
             """
             UPDATE sync_queue
             SET status = 'pending', retry_count = 0
-            WHERE status = 'failed' AND (last_error LIKE '%23505%' OR last_error LIKE '%57014%')
+            WHERE status = 'failed'
+              AND (last_error LIKE '%23505%' OR last_error LIKE '%57014%' OR last_error LIKE '%23502%')
             """
         )
         rows = self.db.query_all(
@@ -179,6 +180,18 @@ class SyncEngine:
         for item in rows:
             try:
                 payload = json.loads(item["payload_json"])
+                if item["entity_type"] == "schemes":
+                    payload["description_en"] = (
+                        payload.get("description_en")
+                        or payload.get("eligibility_en")
+                        or payload.get("name_en")
+                        or ""
+                    )
+                    payload["description_mr"] = (
+                        payload.get("description_mr")
+                        or payload.get("eligibility_mr")
+                        or payload["description_en"]
+                    )
                 if item["operation"] == "INSERT":
                     self.cloud.insert_row(item["entity_type"], payload)
                 elif item["operation"] == "DELETE":

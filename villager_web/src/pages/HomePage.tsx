@@ -390,7 +390,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </span>
               </div>
               <div className="w-full h-2.5 rounded-full bg-warning-container overflow-hidden">
-                <div className="h-full rounded-full bg-tile-amber-accent" style={{ width: `${spentPct}%` }} />
+                <div className="h-full rounded-full bg-amber-600" style={{ width: `${spentPct}%` }} />
               </div>
             </div>
           </button>
