@@ -227,13 +227,19 @@ class SchemesView(QWidget):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             s = self.repo.create(dlg.get_data())
             sent_info = ""
+            toast_kind = "success"
             if self.sms_service:
                 results = self.sms_service.broadcast_new_scheme(s)
                 ok_cnt = sum(1 for r in results if r.success)
-                sent_info = f" SMS sent to {ok_cnt}/{len(results)} villager(s) via {self.sms_service.active_adapter_name}."
+                if ok_cnt == len(results):
+                    sent_info = f" SMS sent to {ok_cnt}/{len(results)} villager(s) via {self.sms_service.active_adapter_name}."
+                else:
+                    first_err = next((r.detail for r in results if not r.success), "failed")
+                    sent_info = f" SMS sent to {ok_cnt}/{len(results)} ({self.sms_service.active_adapter_name}): {first_err}"
+                    toast_kind = "warning"
             self.refresh()
             self.on_data_changed()
-            self.notify_cb(f"Scheme '{s['name_en']}' added.{sent_info}", "success")
+            self.notify_cb(f"Scheme '{s['name_en']}' added.{sent_info}", toast_kind)
 
     def _edit_scheme(self, row: dict[str, Any]) -> None:
         dlg = SchemeFormDialog(row, self)

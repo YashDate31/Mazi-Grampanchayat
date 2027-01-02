@@ -50,25 +50,107 @@ const VillagerAppInner: React.FC = () => {
   const [mitraOpen, setMitraOpen] = useState(false);
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<VillageSnapshot | null>(() => getCachedVillageSnapshot());
+  const [navHistory, setNavHistory] = useState<AppRoute[]>([
+    initialVerifyMatch ? 'verify' : initialWorkMatch ? 'works' : 'home',
+  ]);
   const lastSigRef = useRef('');
   const inFlightRef = useRef(false);
+  const navHistoryRef = useRef<AppRoute[]>(navHistory);
+  navHistoryRef.current = navHistory;
+
+  const navigate = (nextRoute: AppRoute, options?: { replace?: boolean; preserveHash?: boolean }) => {
+    const current = navHistoryRef.current[navHistoryRef.current.length - 1];
+    if (nextRoute === current && !options?.replace) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const nextStack = options?.replace
+      ? [...navHistoryRef.current.slice(0, -1), nextRoute]
+      : [...navHistoryRef.current, nextRoute];
+    navHistoryRef.current = nextStack;
+    setNavHistory(nextStack);
+    setRoute(nextRoute);
+    if (typeof window !== 'undefined' && window.history?.pushState) {
+      const hash = options?.preserveHash ? window.location.hash : '';
+      const state = { maziRoute: nextRoute, depth: nextStack.length - 1 };
+      if (options?.replace) {
+        window.history.replaceState(state, '', hash || window.location.pathname + window.location.search);
+      } else {
+        window.history.pushState(state, '', hash || window.location.pathname + window.location.search);
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const goBack = () => {
+    const stack = navHistoryRef.current;
+    if (stack.length > 1) {
+      const nextStack = stack.slice(0, -1);
+      const prevRoute = nextStack[nextStack.length - 1];
+      navHistoryRef.current = nextStack;
+      setNavHistory(nextStack);
+      setRoute(prevRoute);
+      if (typeof window !== 'undefined' && window.history?.replaceState) {
+        window.history.replaceState(
+          { maziRoute: prevRoute, depth: nextStack.length - 1 },
+          '',
+          window.location.pathname + window.location.search
+        );
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (route !== 'home') {
+      const fallback: AppRoute = ['works', 'certificates', 'notices', 'sabha', 'waste', 'emergency', 'signing', 'tax', 'verify'].includes(route)
+        ? 'services'
+        : 'home';
+      navigate(fallback, { replace: true });
+    }
+  };
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      window.history.replaceState({ maziRoute: route, depth: 0 }, '');
+    }
+    const onPopState = (evt: PopStateEvent) => {
+      const st = evt.state as { maziRoute?: AppRoute } | null;
+      if (st?.maziRoute) {
+        const stack = navHistoryRef.current;
+        const idx = stack.lastIndexOf(st.maziRoute);
+        const nextStack = idx >= 0 ? stack.slice(0, idx + 1) : [st.maziRoute];
+        navHistoryRef.current = nextStack;
+        setNavHistory(nextStack);
+        setRoute(st.maziRoute);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (navHistoryRef.current.length > 1) {
+        const nextStack = navHistoryRef.current.slice(0, -1);
+        navHistoryRef.current = nextStack;
+        setNavHistory(nextStack);
+        setRoute(nextStack[nextStack.length - 1]);
+      }
+    };
     const onHashChange = () => {
       const vm = window.location.hash.match(/#verify=([^&]+)/);
       if (vm) {
         setVerifyToken(decodeURIComponent(vm[1]));
-        setRoute('verify');
+        navigate('verify', { preserveHash: true });
         return;
       }
       const m = window.location.hash.match(/#work=([^&]+)/);
       if (m) {
         setQrWorkId(decodeURIComponent(m[1]));
-        setRoute('works');
+        navigate('works', { preserveHash: true });
       }
     };
+    window.addEventListener('popstate', onPopState);
     window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onHashChange);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -215,46 +297,54 @@ const VillagerAppInner: React.FC = () => {
         onAuthenticated={(user) => {
           saveCitizenAccount(user);
           setAuthUser(user);
-          if (!initialWorkMatch) setRoute('home');
+          const startRoute: AppRoute = initialWorkMatch ? 'works' : 'home';
+          navHistoryRef.current = [startRoute];
+          setNavHistory([startRoute]);
+          setRoute(startRoute);
         }}
       />
     );
   }
 
   const citizenPhone = getCitizenProfile().phone.replace(/\D/g, '').slice(-10);
-  const myComplaintsCount = snapshot.complaints.filter((c) =>
-    c.citizen_phone.replace(/\D/g, '').endsWith(citizenPhone)
-  ).length;
-  const myCertsCount = snapshot.certificates.filter((c) =>
-    c.applicant_phone.replace(/\D/g, '').endsWith(citizenPhone)
-  ).length;
+  const matchesPhone = (raw: string) =>
+    citizenPhone.length >= 10 && raw.replace(/\D/g, '').endsWith(citizenPhone);
+  const myComplaintsCount = snapshot.complaints.filter((c) => matchesPhone(c.citizen_phone)).length;
+  const myCertsCount = snapshot.certificates.filter((c) => matchesPhone(c.applicant_phone)).length;
 
   const handleHomeSearch = (query: string) => {
     const q = query.trim().toLowerCase();
     if (!q) return;
     if (/scheme|yojana|योजना|farmer|शेतकरी|घरकुल|solar/.test(q)) {
-      setRoute('schemes');
+      navigate('schemes');
       return;
     }
     if (/work|fund|काम|निधी|road|रस्ता/.test(q)) {
-      setRoute('works');
+      navigate('works');
       return;
     }
     if (/cert|दाखला|birth|जन्म/.test(q)) {
-      setRoute('certificates');
+      navigate('certificates');
+      return;
+    }
+    if (/tax|घरपट्टी|पाणीपट्टी|upi/.test(q)) {
+      navigate('tax');
+      return;
+    }
+    if (/emerg|hospital|police|fire|ambulance|रुग्णालय|पोलीस/.test(q)) {
+      navigate('emergency');
       return;
     }
     setSearchSeed(query);
-    setRoute('complaints');
+    navigate('complaints');
   };
 
   return (
     <AppShell
       route={route}
-      onNavigate={(r) => {
-        setRoute(r);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }}
+      onNavigate={(r) => navigate(r)}
+      canGoBack={navHistory.length > 1}
+      onBack={goBack}
       unreadNoticesCount={snapshot.notices.length}
       villageName={villageName}
       onOpenGramMitra={() => setMitraOpen(true)}
@@ -262,18 +352,19 @@ const VillagerAppInner: React.FC = () => {
       {route === 'home' && (
         <HomePage
           snapshot={snapshot}
-          onNavigate={setRoute}
+          onNavigate={(r) => navigate(r)}
           onSearchSubmit={handleHomeSearch}
           onOpenVoiceReport={() => setVoiceModalOpen(true)}
         />
       )}
       {route === 'services' && (
-        <ServicesPage helplinePhone={snapshot.village.helpline_phone} onNavigate={setRoute} />
+        <ServicesPage helplinePhone={snapshot.village.helpline_phone} onNavigate={(r) => navigate(r)} />
       )}
       {route === 'complaints' && (
         <ComplaintsPage
           complaints={snapshot.complaints}
           initialSearch={searchSeed}
+          helplinePhone={snapshot.village.helpline_phone}
           onComplaintAdded={(c) =>
             setSnapshot((prev) => (prev ? { ...prev, complaints: [c, ...prev.complaints] } : prev))
           }
@@ -332,7 +423,7 @@ const VillagerAppInner: React.FC = () => {
           }
           onVerifyReceipt={(tok) => {
             setVerifyToken(tok);
-            setRoute('verify');
+            navigate('verify');
           }}
         />
       )}
@@ -349,10 +440,16 @@ const VillagerAppInner: React.FC = () => {
           onLogout={() => {
             saveCitizenAccount(null);
             setAuthUser(null);
+            setSearchSeed('');
+            setVerifyToken(null);
+            setQrWorkId(null);
+            navHistoryRef.current = ['home'];
+            setNavHistory(['home']);
+            setRoute('home');
           }}
           onVerifyToken={(tok) => {
             setVerifyToken(tok);
-            setRoute('verify');
+            navigate('verify');
           }}
         />
       )}
@@ -363,7 +460,7 @@ const VillagerAppInner: React.FC = () => {
         onClose={() => setVoiceModalOpen(false)}
         onCreated={(c) => {
           setSnapshot((prev) => (prev ? { ...prev, complaints: [c, ...prev.complaints] } : prev));
-          setRoute('complaints');
+          navigate('complaints');
         }}
       />
     </AppShell>

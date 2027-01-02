@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { createCitizenComplaint, getCitizenProfile } from '../services/dataService';
 import { isVoiceInputSupported, startVoiceInput } from '../services/voiceService';
@@ -35,11 +35,29 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
+  useEffect(() => {
+    if (!open) return;
+    const latest = getCitizenProfile();
+    setCitizenName(latest.full_name);
+    setCitizenPhone(latest.phone);
+    setWard(latest.ward || 3);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg(lang === 'mr' ? 'फोटो ५ MB पेक्षा लहान असावा.' : 'Photo must be smaller than 5 MB.');
+      return;
+    }
+    setErrorMsg('');
     const reader = new FileReader();
     reader.onload = () => setPhotoDataUrl(String(reader.result));
     reader.readAsDataURL(file);
@@ -79,21 +97,26 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
       return;
     }
     setSubmitting(true);
-    const created = await createCitizenComplaint({
-      citizen_name: citizenName.trim(),
-      citizen_phone: citizenPhone.trim(),
-      ward,
-      location_text: locationText.trim() || `${lang === 'mr' ? 'वॉर्ड' : 'Ward'} ${ward}`,
-      category,
-      title: title.trim() || description.trim().slice(0, 55),
-      description: description.trim(),
-      photoDataUrl,
-      lang,
-    });
-    setSubmitting(false);
-    setCreatedTicket(created);
-    setStep(4);
-    onCreated(created);
+    try {
+      const created = await createCitizenComplaint({
+        citizen_name: citizenName.trim(),
+        citizen_phone: citizenPhone.trim(),
+        ward,
+        location_text: locationText.trim() || `${lang === 'mr' ? 'वॉर्ड' : 'Ward'} ${ward}`,
+        category,
+        title: title.trim() || description.trim().slice(0, 55),
+        description: description.trim(),
+        photoDataUrl,
+        lang,
+      });
+      setCreatedTicket(created);
+      setStep(4);
+      onCreated(created);
+    } catch {
+      setErrorMsg(lang === 'mr' ? 'तक्रार नोंदवताना त्रुटी आली. कृपया पुन्हा प्रयत्न करा.' : 'Failed to submit complaint. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const resetAndClose = () => {
@@ -108,7 +131,12 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-center items-end bg-black/40">
+    <div
+      className="fixed inset-0 z-50 flex justify-center items-end bg-black/40"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) resetAndClose();
+      }}
+    >
       <div className="w-full max-w-[430px] bg-surface-container rounded-t-xl max-h-[90vh] flex flex-col">
         <div className="px-4 py-3 border-b border-outline flex items-center justify-between">
           <h2 className="text-[16px] font-bold text-on-surface">
@@ -116,6 +144,7 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
           </h2>
           <button
             type="button"
+            aria-label={t('close')}
             onClick={resetAndClose}
             className="w-9 h-9 rounded-full bg-surface text-on-surface-variant flex items-center justify-center"
           >
@@ -335,7 +364,7 @@ export const ComplaintWizardModal: React.FC<ComplaintWizardModalProps> = ({ open
                 onClick={resetAndClose}
                 className="w-full py-2.5 rounded-md bg-primary text-on-primary font-semibold text-[14px]"
               >
-                {t('navHome')}
+                {lang === 'mr' ? 'पूर्ण' : 'Done'}
               </button>
             </div>
           )}

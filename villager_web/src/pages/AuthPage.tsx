@@ -112,7 +112,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       }
     }, 2500);
     return () => window.clearInterval(timer);
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingUser?.voter_id, pendingUser?.approval_status]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

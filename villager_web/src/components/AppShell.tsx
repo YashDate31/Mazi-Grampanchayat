@@ -5,6 +5,8 @@ import type { AppRoute } from '../types/database';
 interface AppShellProps {
   route: AppRoute;
   onNavigate: (route: AppRoute) => void;
+  canGoBack?: boolean;
+  onBack?: () => void;
   unreadNoticesCount: number;
   villageName: string;
   onOpenGramMitra: () => void;
@@ -34,6 +36,8 @@ const SECONDARY_ROUTES: AppRoute[] = [
 export const AppShell: React.FC<AppShellProps> = ({
   route,
   onNavigate,
+  canGoBack = false,
+  onBack,
   unreadNoticesCount,
   villageName,
   onOpenGramMitra,
@@ -42,6 +46,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const { lang, toggleLang, t } = useLanguage();
 
   const isSecondary = SECONDARY_ROUTES.includes(route);
+  const showBackBtn = canGoBack || isSecondary || route !== 'home';
   const activeTab: AppRoute = isSecondary ? 'services' : route;
 
   return (
@@ -50,12 +55,12 @@ export const AppShell: React.FC<AppShellProps> = ({
         {/* Sticky 56px Top App Bar */}
         <header className="sticky top-0 z-30 h-[56px] bg-surface-container border-b border-outline px-4 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            {isSecondary ? (
+            {showBackBtn ? (
               <button
                 type="button"
-                onClick={() => onNavigate('services')}
+                onClick={() => (onBack ? onBack() : onNavigate(isSecondary ? 'services' : 'home'))}
                 aria-label={t('back')}
-                className="w-9 h-9 rounded-full bg-surface text-on-surface flex items-center justify-center shrink-0 hover:bg-primary-container"
+                className="w-9 h-9 rounded-full bg-surface text-on-surface flex items-center justify-center shrink-0 hover:bg-primary-container transition-colors"
               >
                 <span className="material-symbols-outlined text-[20px]">arrow_back</span>
               </button>

@@ -146,4 +146,58 @@ describe('Mazi Grampanchayat Villager Mobile Web App', () => {
       'd4a7ad6d1f13f6a3061b607cf7866fe27bd7bf64c0b0a930e12d8068afbd647b'
     );
   });
+
+  it('supports real Back navigation history across tabs/sub-pages and scopes Guest locker/complaints safely', async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Mazi Grampanchayat')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('Continue as Guest'));
+    await waitFor(() => {
+      expect(screen.getByText('File Complaint')).toBeInTheDocument();
+    });
+
+    // Home -> Services -> Emergency -> Back (must return to Services, NOT Home) -> Back (must return to Home)
+    fireEvent.click(screen.getByText('Services'));
+    await waitFor(() => {
+      expect(screen.getByText('Citizen Services Hub')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Emergency Services & Helplines'));
+    await waitFor(() => {
+      expect(screen.getByText('Emergency Directory & Helplines')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByLabelText('Back'));
+    await waitFor(() => {
+      expect(screen.getByText('Citizen Services Hub')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByLabelText('Back'));
+    await waitFor(() => {
+      expect(screen.getByText('File Complaint')).toBeInTheDocument();
+    });
+
+    // Home -> Schemes -> Complaints -> Back (must return to Schemes, NOT Home)
+    fireEvent.click(screen.getByText('Schemes'));
+    await waitFor(() => {
+      expect(screen.getByText('Government Schemes')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Complaints'));
+    await waitFor(() => {
+      expect(screen.getByText('Complaints & Grievances')).toBeInTheDocument();
+    });
+    // Guest has no phone -> "Mine (0)" must NOT match every complaint in the village
+    expect(screen.getByText('Mine (0)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Back'));
+    await waitFor(() => {
+      expect(screen.getByText('Government Schemes')).toBeInTheDocument();
+    });
+
+    // Guest locker must not leak other villagers' issued documents
+    fireEvent.click(screen.getByLabelText('Profile'));
+    expect(screen.getByText('0 Docs')).toBeInTheDocument();
+  });
 });

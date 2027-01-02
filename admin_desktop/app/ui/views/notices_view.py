@@ -388,7 +388,10 @@ class NoticesView(QWidget):
                 row["target_audience"],
                 row["id"],
             )
-            self.notify_cb(f"SMS broadcast resent via {res.adapter_name}.", "success")
+            if res.success:
+                self.notify_cb(f"SMS broadcast resent via {res.adapter_name}.", "success")
+            else:
+                self.notify_cb(f"SMS broadcast failed ({res.adapter_name}): {res.detail}", "warning")
 
     def _open_sms_simulator(self) -> None:
         dlg = SMSSimulatorDialog(self.repo.db, self.ai_service, self.sms_service, self.on_data_changed, self)
@@ -399,15 +402,19 @@ class NoticesView(QWidget):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             data = dlg.get_data()
             notice = self.repo.create(data)
+            sms_res = None
             if notice["channel"] in ("SMS", "Both"):
-                self.sms_service.broadcast_notice(
+                sms_res = self.sms_service.broadcast_notice(
                     notice["sms_text_mr"] or notice["body_mr"],
                     notice["target_audience"],
                     notice["id"],
                 )
             self.refresh()
             self.on_data_changed()
-            self.notify_cb(f"Notice '{notice['title_en']}' published ({notice['channel']}).", "success")
+            if sms_res is not None and not sms_res.success:
+                self.notify_cb(f"Notice '{notice['title_en']}' published, but SMS failed ({sms_res.adapter_name}): {sms_res.detail}", "warning")
+            else:
+                self.notify_cb(f"Notice '{notice['title_en']}' published ({notice['channel']}).", "success")
 
     def retranslate(self) -> None:
         self.title_lbl.setText(self.translator.tr("notices_title"))

@@ -18,6 +18,7 @@ from app.db.repositories.scaffold_repos import ScaffoldRepositories
 from app.db.sqlite_manager import SQLiteManager
 from app.services.ai.base import AIService
 from app.services.ai.mock_ai_service import MockAIService
+from app.services.sms.sms_service import SMSService
 
 
 class WebComplaintIn(BaseModel):
@@ -101,7 +102,11 @@ class CitizenLoginIn(BaseModel):
     password: str
 
 
-def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) -> FastAPI:
+def create_bridge_app(
+    db: SQLiteManager,
+    ai_service: AIService | None = None,
+    sms_service: SMSService | None = None,
+) -> FastAPI:
     app = FastAPI(title="Mazi Grampanchayat Local Sync Bridge", version="1.1.0")
     app.add_middleware(
         CORSMiddleware,
@@ -115,6 +120,16 @@ def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) ->
     scaffold_repo = ScaffoldRepositories(db)
     analytics_repo = AnalyticsRepository(db)
     ai = ai_service or MockAIService(comp_repo, analytics_repo)
+
+    def _send_sms_async(fn: Any, *args: Any, **kwargs: Any) -> None:
+        if sms_service is None:
+            return
+        def _run() -> None:
+            try:
+                fn(*args, **kwargs)
+            except Exception as exc:
+                print(f"[BridgeSMS Error] {exc}")
+        threading.Thread(target=_run, daemon=True, name="BridgeSMS").start()
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
@@ -259,6 +274,16 @@ def create_bridge_app(db: SQLiteManager, ai_service: AIService | None = None) ->
         )
         db.execute("UPDATE complaints SET source_channel = 'web' WHERE id = ?", (created["id"],))
         created["source_channel"] = "web"
+        if sms_service is not None and created.get("citizen_phone"):
+            _send_sms_async(
+                sms_service.notify_complaint_created,
+                phone=created["citizen_phone"],
+                ticket_no=created["ticket_number"],
+                department=created["assigned_department"],
+                sla_date=created["sla_deadline"],
+                lang=created.get("citizen_preferred_lang", payload.lang),
+                complaint_id=created["id"],
+            )
         return created
 
     @app.post("/api/complaints/{complaint_id}/feedback")
@@ -343,6 +368,7 @@ def start_local_bridge_thread(
     port: int = 8787,
     ai_service: AIService | None = None,
     host: str = "127.0.0.1",
+    sms_service: SMSService | None = None,
 ) -> threading.Thread | None:
     """Start Uvicorn in a daemon thread; silently skips if port is already bound."""
     import socket
@@ -353,7 +379,7 @@ def start_local_bridge_thread(
 
     import uvicorn
 
-    bridge_app = create_bridge_app(db, ai_service=ai_service)
+    bridge_app = create_bridge_app(db, ai_service=ai_service, sms_service=sms_service)
     config = uvicorn.Config(bridge_app, host=host, port=port, log_level="warning")
     server = uvicorn.Server(config)
 

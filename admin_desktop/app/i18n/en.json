@@ -82,6 +82,6 @@
   "users_subtitle": "Approve or reject Villager Web registration requests (Voter ID & Photo) and manage Panchayat staff",
   "users_add": "+ Add Official",
   "settings_crumb": "🏠 Dashboard  ›  Settings",
-  "settings_title": "Settings & System Controls (₹0 Budget Stack)",
+  "settings_title": "Settings & System Controls",
   "settings_subtitle": "Configure Village Profile, SMS Adapter, Phone Wi-Fi Bridge, UPI ID & Office PIN"
 }

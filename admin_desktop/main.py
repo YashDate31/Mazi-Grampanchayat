@@ -49,8 +49,9 @@ def main() -> int:
     scaffold_repo.load_sms_settings(settings)
 
     ai_service = GeminiAIService(settings, complaint_repo, analytics_repo, cloud)
+    sms_service = SMSService(settings, scaffold_repo)
     bridge_host = "0.0.0.0" if settings.allow_lan_bridge else "127.0.0.1"
-    start_local_bridge_thread(db, port=8787, ai_service=ai_service, host=bridge_host)
+    start_local_bridge_thread(db, port=8787, ai_service=ai_service, host=bridge_host, sms_service=sms_service)
 
     auth_service = AuthService(cloud)
     login = LoginDialog(auth_service, expected_pin=settings.admin_pin)
@@ -58,7 +59,6 @@ def main() -> int:
         db.close()
         return 0
 
-    sms_service = SMSService(settings, scaffold_repo)
     pdf_service = PDFReportService()
 
     window = MainWindow(

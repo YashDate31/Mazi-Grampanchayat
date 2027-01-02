@@ -625,10 +625,16 @@ class ComplaintsView(QWidget):
             )
             self.refresh()
             self.on_data_changed()
-            self.notify_cb(
-                f"Complaint {created['ticket_number']} saved & SMS sent via {sms_res.adapter_name}.",
-                "success",
-            )
+            if sms_res.success:
+                self.notify_cb(
+                    f"Complaint {created['ticket_number']} saved & SMS sent via {sms_res.adapter_name}.",
+                    "success",
+                )
+            else:
+                self.notify_cb(
+                    f"Complaint {created['ticket_number']} saved, but SMS failed ({sms_res.adapter_name}): {sms_res.detail}",
+                    "warning",
+                )
 
     def _open_detail(self, complaint_id: str) -> None:
         row = self.repo.get_by_id(complaint_id)
@@ -662,10 +668,16 @@ class ComplaintsView(QWidget):
             )
             self.refresh()
             self.on_data_changed()
-            self.notify_cb(
-                f"Updated {updated['ticket_number']} -> {updated['status']} | SMS ({sms_res.adapter_name})",
-                "success",
-            )
+            if sms_res.success:
+                self.notify_cb(
+                    f"Updated {updated['ticket_number']} -> {updated['status']} | SMS sent ({sms_res.adapter_name})",
+                    "success",
+                )
+            else:
+                self.notify_cb(
+                    f"Updated {updated['ticket_number']} -> {updated['status']}, but SMS failed ({sms_res.adapter_name}): {sms_res.detail}",
+                    "warning",
+                )
 
     def retranslate(self) -> None:
         self.title_lbl.setText(self.translator.tr("complaints_title"))

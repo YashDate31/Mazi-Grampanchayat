@@ -12,6 +12,8 @@ from app.ui.components.icons import get_icon
 
 class TopBarWidget(QWidget):
     sidebar_toggled = Signal()
+    back_clicked = Signal()
+    forward_clicked = Signal()
     search_submitted = Signal(str)
     sync_clicked = Signal()
     copilot_toggled = Signal()
@@ -26,7 +28,7 @@ class TopBarWidget(QWidget):
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(16, 10, 20, 10)
-        layout.setSpacing(12)
+        layout.setSpacing(10)
 
         self.menu_btn = QPushButton("☰")
         self.menu_btn.setObjectName("SecondaryBtn")
@@ -35,10 +37,28 @@ class TopBarWidget(QWidget):
         self.menu_btn.clicked.connect(self.sidebar_toggled.emit)
         layout.addWidget(self.menu_btn)
 
+        self.back_btn = QPushButton("←")
+        self.back_btn.setObjectName("SecondaryBtn")
+        self.back_btn.setFixedSize(34, 34)
+        self.back_btn.setToolTip("Back (Alt+Left)")
+        self.back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.back_btn.setEnabled(False)
+        self.back_btn.clicked.connect(self.back_clicked.emit)
+        layout.addWidget(self.back_btn)
+
+        self.fwd_btn = QPushButton("→")
+        self.fwd_btn.setObjectName("SecondaryBtn")
+        self.fwd_btn.setFixedSize(34, 34)
+        self.fwd_btn.setToolTip("Forward (Alt+Right)")
+        self.fwd_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fwd_btn.setEnabled(False)
+        self.fwd_btn.clicked.connect(self.forward_clicked.emit)
+        layout.addWidget(self.fwd_btn)
+
         self.search_input = QLineEdit()
         self.search_input.setObjectName("GlobalSearch")
         self.search_input.setPlaceholderText(self.translator.tr("search_placeholder"))
-        self.search_input.setMinimumWidth(420)
+        self.search_input.setMinimumWidth(360)
         self.search_input.setMaximumWidth(640)
         self.search_input.returnPressed.connect(lambda: self.search_submitted.emit(self.search_input.text()))
         layout.addWidget(self.search_input, 1)

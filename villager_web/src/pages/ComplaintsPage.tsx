@@ -13,6 +13,7 @@ import type { Complaint, ComplaintStatus } from '../types/database';
 interface ComplaintsPageProps {
   complaints: Complaint[];
   initialSearch?: string;
+  helplinePhone?: string;
   onComplaintAdded: (c: Complaint) => void;
   onComplaintsUpdated: (list: Complaint[]) => void;
 }
@@ -20,6 +21,7 @@ interface ComplaintsPageProps {
 export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
   complaints,
   initialSearch = '',
+  helplinePhone,
   onComplaintAdded,
   onComplaintsUpdated,
 }) => {
@@ -34,22 +36,24 @@ export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
   }, [initialSearch]);
 
   const citizenPhone = getCitizenProfile().phone.replace(/\D/g, '').slice(-10);
+  const isMine = (raw: string) => citizenPhone.length >= 10 && raw.replace(/\D/g, '').endsWith(citizenPhone);
 
   const counts = useMemo(() => {
     return {
       All: complaints.length,
-      Mine: complaints.filter((c) => c.citizen_phone.replace(/\D/g, '').endsWith(citizenPhone)).length,
+      Mine: complaints.filter((c) => isMine(c.citizen_phone)).length,
       Pending: complaints.filter((c) => c.status === 'Pending').length,
       'In Progress': complaints.filter((c) => c.status === 'In Progress').length,
       Resolved: complaints.filter((c) => c.status === 'Resolved').length,
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [complaints, citizenPhone]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return complaints.filter((c) => {
       if (statusFilter === 'Mine') {
-        if (!c.citizen_phone.replace(/\D/g, '').endsWith(citizenPhone)) return false;
+        if (!isMine(c.citizen_phone)) return false;
       } else if (statusFilter !== 'All' && c.status !== statusFilter) {
         return false;
       }
@@ -185,6 +189,7 @@ export const ComplaintsPage: React.FC<ComplaintsPageProps> = ({
 
       <ComplaintDetailModal
         complaint={selected}
+        helplinePhone={helplinePhone}
         onClose={() => setSelected(null)}
         onSubmitFeedback={async (cid, rating, fb) => {
           const updated = await saveComplaintFeedback(cid, rating, fb);

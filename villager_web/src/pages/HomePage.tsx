@@ -20,6 +20,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const { lang, t } = useLanguage();
   const [searchText, setSearchText] = useState('');
   const [listening, setListening] = useState(false);
+  const [selectedUtilId, setSelectedUtilId] = useState<string | null>(null);
 
   const villageName = lang === 'mr' ? snapshot.village.village_name_mr : snapshot.village.village_name_en;
   const topWork = snapshot.works[0];
@@ -159,22 +160,44 @@ export const HomePage: React.FC<HomePageProps> = ({
                   : u.status === 'Maintenance'
                     ? 'bg-amber-50 text-amber-800 border border-amber-200'
                     : 'bg-red-50 text-red-700 border border-red-200';
+              const statusLabel =
+                lang === 'mr'
+                  ? u.status === 'Normal'
+                    ? 'सुरू'
+                    : u.status === 'Maintenance'
+                      ? 'दुरुस्ती'
+                      : 'बंद / बिघाड'
+                  : u.status;
+              const isSelected = selectedUtilId === u.id;
               return (
-                <div
+                <button
                   key={u.id}
-                  title={lang === 'mr' ? u.detail_mr : u.detail_en}
-                  className="rounded-lg bg-slate-50 border border-slate-200 p-2 flex flex-col gap-1"
+                  type="button"
+                  onClick={() => setSelectedUtilId(isSelected ? null : u.id)}
+                  className={`text-left rounded-lg bg-slate-50 border p-2 flex flex-col gap-1 transition-colors ${
+                    isSelected ? 'border-primary bg-emerald-50/60' : 'border-slate-200'
+                  }`}
                 >
                   <div className="text-[11px] font-bold text-slate-800 truncate">
                     {lang === 'mr' ? u.label_mr : u.label_en}
                   </div>
                   <span className={`self-start px-1.5 py-0.5 rounded text-[10px] font-bold ${badgeColor}`}>
-                    {u.status}
+                    {statusLabel}
                   </span>
-                </div>
+                </button>
               );
             })}
           </div>
+          {selectedUtilId && (() => {
+            const active = (snapshot.utilities || []).find((u) => u.id === selectedUtilId);
+            if (!active) return null;
+            return (
+              <div className="text-[11.5px] text-on-surface-variant bg-surface border border-outline-variant rounded-lg px-2.5 py-2">
+                <b className="text-on-surface">{lang === 'mr' ? active.label_mr : active.label_en}:</b>{' '}
+                {lang === 'mr' ? active.detail_mr : active.detail_en}
+              </div>
+            );
+          })()}
         </section>
 
         {/* 3. 2x2 Citizen Services Grid */}

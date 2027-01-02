@@ -42,8 +42,14 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
       stopRef.current = null;
       setListening(false);
       setTranscribing(false);
+      return;
     }
-  }, [open]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -61,7 +67,7 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
     setListening(true);
     latestTextRef.current = '';
 
-    // Prefer Groq Whisper high-accuracy Marathi STT via MediaRecorder
+    // Prefer high-accuracy Marathi STT via MediaRecorder when available
     if (isWhisperRecordingSupported()) {
       stopRef.current = startAudioRecording(
         async (audioB64, mimeType) => {
@@ -83,8 +89,8 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
               err instanceof Error
                 ? err.message
                 : lang === 'mr'
-                  ? 'Whisper सर्व्हर उपलब्ध नाही. कृपया खाली टाइप करा.'
-                  : 'Whisper transcription unavailable. Please type your complaint below.'
+                  ? 'आवाज रूपांतरण उपलब्ध नाही. कृपया खाली टाइप करा.'
+                  : 'Speech transcription unavailable. Please type your complaint below.'
             );
           } finally {
             setTranscribing(false);
@@ -143,13 +149,18 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
       return;
     }
     setError('');
-    const res = await triageVoiceComplaint(clean);
-    setTriage(res);
+    try {
+      const res = await triageVoiceComplaint(clean);
+      setTriage(res);
+    } catch {
+      setError(lang === 'mr' ? 'विश्लेषण करताना त्रुटी आली.' : 'Could not analyze complaint. You can still submit.');
+    }
   };
 
   const handleSubmit = async () => {
     const clean = transcript.trim();
     if (!clean) return;
+    setError('');
     setSubmitting(true);
     try {
       const analysed = triage || (await triageVoiceComplaint(clean));
@@ -173,13 +184,20 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
       setTranscript('');
       setTriage(null);
       onClose();
+    } catch {
+      setError(lang === 'mr' ? 'तक्रार नोंदवताना त्रुटी आली. कृपया पुन्हा प्रयत्न करा.' : 'Failed to submit complaint. Please try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-center items-end bg-black/45">
+    <div
+      className="fixed inset-0 z-50 flex justify-center items-end bg-black/45"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="w-full max-w-[430px] bg-surface-container rounded-t-xl p-4 space-y-3 border-t border-outline">
         <div className="flex items-center justify-between">
           <div>
@@ -252,8 +270,8 @@ export const VoiceComplaintModal: React.FC<VoiceComplaintModalProps> = ({ open, 
           {transcribing && (
             <p className="text-[11px] text-primary font-semibold text-center">
               {voiceLang === 'mr'
-                ? '⏳ Groq Whisper AI तुमचा आवाज अचूक मराठीत लिहीत आहे...'
-                : '⏳ Transcribing your audio with Whisper AI...'}
+                ? 'आवाज मराठीत लिहीत आहे...'
+                : 'Converting speech to text...'}
             </p>
           )}
           {!voiceSupported && (

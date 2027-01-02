@@ -207,104 +207,128 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       )}
 
       {/* Citizen Digital Document Locker */}
-      <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[13.5px] font-bold text-on-surface">
-            <span className="material-symbols-outlined text-primary text-[19px]">folder_shared</span>
-            {lang === 'mr' ? 'माझे डिजिटल दस्तऐवज लॉकर' : 'My Digital Documents Locker'}
+      {(() => {
+        const myPhone = profile.phone.replace(/\D/g, '').slice(-10);
+        const myName = profile.full_name.trim().toLowerCase();
+        const isGuest = loggedInUser?.voter_id === 'GUEST';
+        const owns = (phone?: string, name?: string) => {
+          if (isGuest) return false;
+          if (myPhone.length >= 10 && (phone || '').replace(/\D/g, '').endsWith(myPhone)) return true;
+          if (myName && (name || '').trim().toLowerCase() === myName) return true;
+          return false;
+        };
+        const myCerts = certificates.filter((c) => c.status === 'Approved' && owns(c.applicant_phone, c.applicant_name));
+        const mySigned = signRequests.filter((s) => s.status === 'Signed' && owns(s.citizen_phone, s.citizen_name));
+        const myTaxes = taxAssessments.filter((tx) => tx.status === 'Paid' && owns(tx.owner_phone, tx.owner_name));
+        const totalDocs = myCerts.length + mySigned.length + myTaxes.length;
+
+        return (
+          <div className="bg-surface-container border border-outline rounded-lg p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-[13.5px] font-bold text-on-surface">
+                <span className="material-symbols-outlined text-primary text-[19px]">folder_shared</span>
+                {lang === 'mr' ? 'माझे डिजिटल दस्तऐवज लॉकर' : 'My Digital Documents Locker'}
+              </div>
+              <span className="text-[11px] font-semibold text-primary">
+                {totalDocs} {lang === 'mr' ? 'दस्तऐवज' : 'Docs'}
+              </span>
+            </div>
+
+            {totalDocs === 0 ? (
+              <div className="text-[12px] text-muted bg-surface border border-outline-variant rounded-lg p-3 text-center">
+                {isGuest
+                  ? lang === 'mr'
+                    ? 'तुमचे अधिकृत दाखले पाहण्यासाठी लॉगिन करा.'
+                    : 'Sign in with your verified account to access your issued documents.'
+                  : lang === 'mr'
+                    ? 'अद्याप कोणतेही जारी केलेले दस्तऐवज नाहीत.'
+                    : 'No issued certificates, signed documents, or tax receipts yet.'}
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                {myCerts.map((c) => (
+                  <div key={c.id} className="rounded-lg bg-surface border border-outline-variant p-2.5 flex items-center justify-between gap-2 text-[12px]">
+                    <div className="min-w-0">
+                      <div className="font-bold text-on-surface truncate">{c.certificate_type}</div>
+                      <div className="text-[11px] text-muted">{c.application_no} • {c.applicant_name}</div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {c.issued_pdf_data_url && (
+                        <a
+                          href={c.issued_pdf_data_url}
+                          download={`${c.application_no}.pdf`}
+                          className="px-2 py-1 rounded bg-primary text-on-primary text-[11px] font-bold"
+                        >
+                          PDF
+                        </a>
+                      )}
+                      {onVerifyToken && (
+                        <button
+                          type="button"
+                          onClick={() => onVerifyToken(c.issued_qr_token || c.application_no)}
+                          className="px-2 py-1 rounded border border-outline text-primary text-[11px] font-semibold"
+                        >
+                          QR
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+
+                {mySigned.map((s) => {
+                  const isImg = s.signed_doc_data_url?.startsWith('data:image/');
+                  return (
+                    <div key={s.id} className="rounded-lg bg-surface border border-outline-variant p-2.5 flex items-center justify-between gap-2 text-[12px]">
+                      <div className="min-w-0">
+                        <div className="font-bold text-on-surface truncate">{s.document_title}</div>
+                        <div className="text-[11px] text-muted">{s.request_no} • E-Signed</div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {s.signed_doc_data_url && (
+                          <a
+                            href={s.signed_doc_data_url}
+                            download={isImg ? `${s.request_no}-signed.png` : `${s.request_no}-signed.pdf`}
+                            className="px-2 py-1 rounded bg-primary text-on-primary text-[11px] font-bold"
+                          >
+                            {isImg ? 'IMG' : 'PDF'}
+                          </a>
+                        )}
+                        {onVerifyToken && (
+                          <button
+                            type="button"
+                            onClick={() => onVerifyToken(s.signature_hash || s.request_no)}
+                            className="px-2 py-1 rounded border border-outline text-primary text-[11px] font-semibold"
+                          >
+                            QR
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {myTaxes.map((tx) => (
+                  <div key={tx.id} className="rounded-lg bg-surface border border-outline-variant p-2.5 flex items-center justify-between gap-2 text-[12px]">
+                    <div className="min-w-0">
+                      <div className="font-bold text-on-surface truncate">Tax Receipt • {tx.property_no}</div>
+                      <div className="text-[11px] text-muted">{tx.receipt_no || tx.property_no} • ₹{tx.paid_amount || Number(tx.house_tax) + Number(tx.water_tax)}</div>
+                    </div>
+                    {tx.receipt_pdf_data_url && (
+                      <a
+                        href={tx.receipt_pdf_data_url}
+                        download={`${tx.receipt_no || tx.property_no}.pdf`}
+                        className="px-2 py-1 rounded bg-primary text-on-primary text-[11px] font-bold shrink-0"
+                      >
+                        PDF
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-          <span className="text-[11px] font-semibold text-primary">
-            {certificates.filter((c) => c.status === 'Approved').length +
-              signRequests.filter((s) => s.status === 'Signed').length +
-              taxAssessments.filter((tx) => tx.status === 'Paid').length}{' '}
-            {lang === 'mr' ? 'दस्तऐवज' : 'Docs'}
-          </span>
-        </div>
-
-        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-          {certificates
-            .filter((c) => c.status === 'Approved')
-            .map((c) => (
-              <div key={c.id} className="rounded-lg bg-surface border border-outline-variant p-2.5 flex items-center justify-between gap-2 text-[12px]">
-                <div className="min-w-0">
-                  <div className="font-bold text-on-surface truncate">{c.certificate_type}</div>
-                  <div className="text-[11px] text-muted">{c.application_no} • {c.applicant_name}</div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {c.issued_pdf_data_url && (
-                    <a
-                      href={c.issued_pdf_data_url}
-                      download={`${c.application_no}.pdf`}
-                      className="px-2 py-1 rounded bg-primary text-on-primary text-[11px] font-bold"
-                    >
-                      PDF
-                    </a>
-                  )}
-                  {onVerifyToken && (
-                    <button
-                      type="button"
-                      onClick={() => onVerifyToken(c.issued_qr_token || c.application_no)}
-                      className="px-2 py-1 rounded border border-outline text-primary text-[11px] font-semibold"
-                    >
-                      QR
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-
-          {signRequests
-            .filter((s) => s.status === 'Signed')
-            .map((s) => (
-              <div key={s.id} className="rounded-lg bg-surface border border-outline-variant p-2.5 flex items-center justify-between gap-2 text-[12px]">
-                <div className="min-w-0">
-                  <div className="font-bold text-on-surface truncate">{s.document_title}</div>
-                  <div className="text-[11px] text-muted">{s.request_no} • E-Signed</div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {s.signed_doc_data_url && (
-                    <a
-                      href={s.signed_doc_data_url}
-                      download={`${s.request_no}-signed.png`}
-                      className="px-2 py-1 rounded bg-primary text-on-primary text-[11px] font-bold"
-                    >
-                      ⬇
-                    </a>
-                  )}
-                  {onVerifyToken && (
-                    <button
-                      type="button"
-                      onClick={() => onVerifyToken(s.signature_hash || s.request_no)}
-                      className="px-2 py-1 rounded border border-outline text-primary text-[11px] font-semibold"
-                    >
-                      QR
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-
-          {taxAssessments
-            .filter((tx) => tx.status === 'Paid')
-            .map((tx) => (
-              <div key={tx.id} className="rounded-lg bg-surface border border-outline-variant p-2.5 flex items-center justify-between gap-2 text-[12px]">
-                <div className="min-w-0">
-                  <div className="font-bold text-on-surface truncate">Tax Receipt • {tx.property_no}</div>
-                  <div className="text-[11px] text-muted">{tx.receipt_no || tx.property_no} • ₹{tx.paid_amount || Number(tx.house_tax) + Number(tx.water_tax)}</div>
-                </div>
-                {tx.receipt_pdf_data_url && (
-                  <a
-                    href={tx.receipt_pdf_data_url}
-                    download={`${tx.receipt_no || tx.property_no}.pdf`}
-                    className="px-2 py-1 rounded bg-primary text-on-primary text-[11px] font-bold shrink-0"
-                  >
-                    PDF
-                  </a>
-                )}
-              </div>
-            ))}
-        </div>
-      </div>
+        );
+      })()}
 
       {onLogout && (
         <button

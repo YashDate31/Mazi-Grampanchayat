@@ -148,21 +148,24 @@ export const SchemesPage: React.FC<SchemesPageProps> = ({ schemes }) => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className={s.application_url ? 'grid grid-cols-2 gap-2' : 'block'}>
               <button
                 type="button"
                 onClick={() => setSelectedScheme(s)}
-                className="py-2 rounded-md bg-primary-container text-primary font-semibold text-[12.5px]"
+                className="w-full py-2 rounded-md bg-primary-container text-primary font-semibold text-[12.5px]"
               >
                 {t('fullInfo')}
               </button>
-              <button
-                type="button"
-                onClick={() => setSelectedScheme(s)}
-                className="py-2 rounded-md bg-primary text-on-primary font-semibold text-[12.5px]"
-              >
-                {t('applyNow')} →
-              </button>
+              {s.application_url && (
+                <a
+                  href={s.application_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-center py-2 rounded-md bg-primary text-on-primary font-semibold text-[12.5px]"
+                >
+                  {t('applyNow')} →
+                </a>
+              )}
             </div>
           </div>
         ))}
@@ -185,9 +188,14 @@ export const SchemesPage: React.FC<SchemesPageProps> = ({ schemes }) => {
         )}
       </div>
 
-      {/* Scheme Detail Modal (Plain-text Document Checklist ONLY — No Aadhaar input) */}
+      {/* Scheme Detail Modal */}
       {selectedScheme && (
-        <div className="fixed inset-0 z-50 flex justify-center items-end bg-black/40">
+        <div
+          className="fixed inset-0 z-50 flex justify-center items-end bg-black/40"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedScheme(null);
+          }}
+        >
           <div className="w-full max-w-[430px] bg-surface-container rounded-t-xl p-4 space-y-3 max-h-[85vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -198,6 +206,7 @@ export const SchemesPage: React.FC<SchemesPageProps> = ({ schemes }) => {
               </div>
               <button
                 type="button"
+                aria-label={t('close')}
                 onClick={() => setSelectedScheme(null)}
                 className="w-8 h-8 rounded-full bg-surface flex items-center justify-center"
               >
@@ -226,11 +235,6 @@ export const SchemesPage: React.FC<SchemesPageProps> = ({ schemes }) => {
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-[11px] text-muted">
-                {lang === 'mr'
-                  ? 'टीप: ही फक्त आवश्यक कागदपत्रांची यादी आहे; कोणताही आधार/ID नंबर येथे मागितला जात नाही.'
-                  : 'Note: Checklist only — sensitive ID numbers are never collected here.'}
-              </p>
             </div>
 
             {selectedScheme.application_url && (
@@ -247,9 +251,14 @@ export const SchemesPage: React.FC<SchemesPageProps> = ({ schemes }) => {
         </div>
       )}
 
-      {/* AI Eligibility Matcher Modal */}
+      {/* Eligibility Matcher Modal */}
       {matcherOpen && (
-        <div className="fixed inset-0 z-50 flex justify-center items-end bg-black/40">
+        <div
+          className="fixed inset-0 z-50 flex justify-center items-end bg-black/40"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMatcherOpen(false);
+          }}
+        >
           <div className="w-full max-w-[430px] bg-surface-container rounded-t-xl p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-[16px] font-bold text-on-surface">{t('checkEligibility')}</h3>

@@ -187,6 +187,8 @@ export const TaxPaymentPage: React.FC<TaxPaymentPageProps> = ({
   const [utrInput, setUtrInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [copiedUpi, setCopiedUpi] = useState(false);
 
   const filtered = assessments.filter((t) => {
     const q = search.trim().toLowerCase();
@@ -198,9 +200,29 @@ export const TaxPaymentPage: React.FC<TaxPaymentPageProps> = ({
     );
   });
 
+  const handleCopyUpi = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(officeUpiId);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = officeUpiId;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedUpi(true);
+      window.setTimeout(() => setCopiedUpi(false), 2000);
+    } catch {
+      setErrorMsg(lang === 'mr' ? 'UPI ID कॉपी करता आला नाही.' : 'Could not copy UPI ID. Please copy it manually.');
+    }
+  };
+
   const handleSubmitUtr = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeTax || !utrInput.trim()) return;
+    setErrorMsg('');
     setSubmitting(true);
     try {
       const total = Number(activeTax.house_tax) + Number(activeTax.water_tax);
@@ -214,6 +236,12 @@ export const TaxPaymentPage: React.FC<TaxPaymentPageProps> = ({
           : 'UPI UTR submitted ✓ Official PDF receipt unlocks after clerk verification.'
       );
       setTimeout(() => setMsg(''), 4000);
+    } catch {
+      setErrorMsg(
+        lang === 'mr'
+          ? 'UPI संदर्भ पाठवता आला नाही. कृपया पुन्हा प्रयत्न करा.'
+          : 'Failed to submit UPI reference. Please try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -241,10 +269,12 @@ export const TaxPaymentPage: React.FC<TaxPaymentPageProps> = ({
         </div>
         <button
           type="button"
-          onClick={() => void navigator.clipboard?.writeText(officeUpiId)}
+          onClick={() => void handleCopyUpi()}
           className="px-3 py-1.5 rounded-md bg-primary text-on-primary text-[11.5px] font-bold"
         >
-          {lang === 'mr' ? 'UPI कॉपी करा' : 'Copy UPI'}
+          {copiedUpi
+            ? lang === 'mr' ? 'कॉपी झाले ✓' : 'Copied ✓'
+            : lang === 'mr' ? 'UPI कॉपी करा' : 'Copy UPI'}
         </button>
       </div>
 
@@ -255,6 +285,12 @@ export const TaxPaymentPage: React.FC<TaxPaymentPageProps> = ({
         placeholder={lang === 'mr' ? 'मिळकत क्र. (GP-H-101) किंवा घरमालकाचे नाव शोधा...' : 'Search Property No (GP-H-101) or Owner Name...'}
         className="rounded-lg border border-outline bg-surface px-3 py-2 text-[13.5px]"
       />
+
+      {errorMsg && (
+        <div className="bg-tile-rose border border-error/40 text-error rounded-lg p-2.5 text-[12.5px] font-semibold">
+          {errorMsg}
+        </div>
+      )}
 
       {msg && (
         <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-lg p-2.5 text-[12.5px] font-semibold">
@@ -393,6 +429,11 @@ export const TaxPaymentPage: React.FC<TaxPaymentPageProps> = ({
             </div>
           );
         })}
+        {filtered.length === 0 && (
+          <div className="bg-surface-container border border-outline rounded-lg p-5 text-center text-[13px] text-muted">
+            {lang === 'mr' ? 'कोणतीही मिळकत नोंद आढळली नाही.' : 'No matching property tax records found.'}
+          </div>
+        )}
       </div>
     </div>
   );

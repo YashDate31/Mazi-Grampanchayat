@@ -165,6 +165,18 @@ class SMSService:
 
         recipients = self.list_broadcast_recipients()
         if not recipients:
+            if self._adapter.name != "mock":
+                detail = "No valid recipient phones (approve a citizen or set Test Phone in Settings)"
+                self.repo.insert_sms_log(
+                    phone="Broadcast(All Villagers)",
+                    body=msg,
+                    event_type="scheme_added",
+                    adapter=self._adapter.name,
+                    status=f"failed: {detail[:60]}",
+                    entity_type="schemes",
+                    entity_id=scheme.get("id"),
+                )
+                return [SMSResult(False, self._adapter.name, "failed", detail)]
             return [self._dispatch("Broadcast(All Villagers)", msg, "scheme_added", "schemes", scheme.get("id"))]
         return [
             self._dispatch(phone, msg, "scheme_added", "schemes", scheme.get("id"))
@@ -182,7 +194,19 @@ class SMSService:
                     self._dispatch(phone, msg, "notice_broadcast", "notices", notice_id)
                     for phone in recipients
                 ]
-                return results[0]
+                failed = [r for r in results if not r.success]
+                return failed[0] if failed else results[0]
+            detail = "No valid recipient phones (approve a citizen or set Test Phone in Settings)"
+            self.repo.insert_sms_log(
+                phone=f"Broadcast({target_audience})",
+                body=msg,
+                event_type="notice_broadcast",
+                adapter=self._adapter.name,
+                status=f"failed: {detail[:60]}",
+                entity_type="notices",
+                entity_id=notice_id,
+            )
+            return SMSResult(False, self._adapter.name, "failed", detail)
         return self._dispatch(f"Broadcast({target_audience})", msg, "notice_broadcast", "notices", notice_id)
 
     def notify_certificate_updated(

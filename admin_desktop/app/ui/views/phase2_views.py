@@ -387,8 +387,7 @@ class CertificatesView(QWidget):
         signer_name = self.session.full_name if self.session else "Grampanchayat Official"
         if dlg.decision == "Approved":
             village = self.repo.get_village_profile()
-            saved = self.repo.load_sms_settings()
-            portal_url = str(saved.get("portal_base_url") or "http://localhost:5173")
+            portal_url = self.repo.get_config("portal_base_url", "http://localhost:5173") or "http://localhost:5173"
             cert_for_pdf = {**cert_row, "uploaded_docs": dlg.updated_docs(), "remarks": remarks}
             _, pdf_b64, sig_hash = self.pdf_service.generate_official_certificate_pdf(
                 village=village,
@@ -416,22 +415,28 @@ class CertificatesView(QWidget):
                 verified_by=signer_name,
             )
         if row:
-            self.sms_service.notify_certificate_updated(
+            sms_res = self.sms_service.notify_certificate_updated(
                 row["applicant_phone"], row["application_no"], row["certificate_type"], row["status"], row["id"]
             )
             self.refresh()
             self.on_data_changed()
-            self.notify_cb(f"{row['application_no']} marked {row['status']} & SMS queued.", "success")
+            if sms_res.success:
+                self.notify_cb(f"{row['application_no']} marked {row['status']} & SMS sent ({sms_res.adapter_name}).", "success")
+            else:
+                self.notify_cb(f"{row['application_no']} marked {row['status']}, but SMS failed ({sms_res.adapter_name}): {sms_res.detail}", "warning")
 
     def _set_status(self, cert_id: str, status: str) -> None:
         row = self.repo.update_certificate_status(cert_id, status)
         if row:
-            self.sms_service.notify_certificate_updated(
+            sms_res = self.sms_service.notify_certificate_updated(
                 row["applicant_phone"], row["application_no"], row["certificate_type"], status, cert_id
             )
             self.refresh()
             self.on_data_changed()
-            self.notify_cb(f"{row['application_no']} marked {status} & SMS queued.", "success")
+            if sms_res.success:
+                self.notify_cb(f"{row['application_no']} marked {status} & SMS sent ({sms_res.adapter_name}).", "success")
+            else:
+                self.notify_cb(f"{row['application_no']} marked {status}, but SMS failed ({sms_res.adapter_name}): {sms_res.detail}", "warning")
 
 
 # ============================================================================
@@ -766,8 +771,7 @@ class FinanceView(QWidget):
 
     def _issue_tax_receipt_pdf(self, row: dict[str, Any], receipt_no: str) -> tuple[Path, str]:
         village = self.repo.get_village_profile()
-        saved = self.repo.load_sms_settings()
-        portal_url = str(saved.get("portal_base_url") or "http://localhost:5173")
+        portal_url = self.repo.get_config("portal_base_url", "http://localhost:5173") or "http://localhost:5173"
         updated_row = {**row, "receipt_no": receipt_no}
         out_path, _, _ = self.pdf_service.generate_tax_receipt_pdf(
             village=village,
@@ -801,11 +805,13 @@ class FinanceView(QWidget):
         self._verify_and_issue_tax(refreshed)
 
     def _open_tax_receipt(self, row: dict[str, Any]) -> None:
-        import os
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
         receipt_no = row.get("receipt_no") or f"TAX2026-{row['property_no']}"
         out_path, _ = self._issue_tax_receipt_pdf(row, receipt_no)
         try:
-            os.startfile(str(out_path))  # type: ignore[attr-defined]
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(out_path)))
         except Exception:
             pass
         self.notify_cb(f"Tax Receipt ready: {out_path}", "info")

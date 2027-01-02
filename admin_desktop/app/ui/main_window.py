@@ -141,10 +141,20 @@ class MainWindow(QMainWindow):
 
         self.sidebar.nav_selected.connect(self._on_nav)
         self.topbar.sidebar_toggled.connect(lambda: self.sidebar.setVisible(not self.sidebar.isVisible()))
+        self.topbar.back_clicked.connect(self.go_back)
+        self.topbar.forward_clicked.connect(self.go_forward)
         self.topbar.copilot_toggled.connect(lambda: self.copilot.setVisible(not self.copilot.isVisible()))
         self.topbar.sync_clicked.connect(self.run_sync)
         self.topbar.search_submitted.connect(self._on_global_search)
         self.topbar.notifications_clicked.connect(self._show_overdue_alert)
+
+        self._nav_history: list[str] = ["dashboard"]
+        self._nav_index: int = 0
+        self._nav_from_history: bool = False
+        from PySide6.QtGui import QKeySequence, QShortcut
+        QShortcut(QKeySequence("Alt+Left"), self).activated.connect(self.go_back)
+        QShortcut(QKeySequence("Alt+Right"), self).activated.connect(self.go_forward)
+        self._update_nav_buttons()
 
         self._last_db_token = self.analytics_repo.db_change_token()
         self._sync_in_flight = False
@@ -180,11 +190,45 @@ class MainWindow(QMainWindow):
         if self.toast.isVisible():
             self.toast.move(max(20, (self.centralWidget().width() - self.toast.width()) // 2), 72)
 
+    def _update_nav_buttons(self) -> None:
+        self.topbar.back_btn.setEnabled(self._nav_index > 0)
+        self.topbar.fwd_btn.setEnabled(self._nav_index < len(self._nav_history) - 1)
+
+    def go_back(self) -> None:
+        if self._nav_index <= 0:
+            return
+        self._nav_index -= 1
+        self._nav_from_history = True
+        try:
+            self.sidebar.select_tab(self._nav_history[self._nav_index])
+        finally:
+            self._nav_from_history = False
+        self._update_nav_buttons()
+
+    def go_forward(self) -> None:
+        if self._nav_index >= len(self._nav_history) - 1:
+            return
+        self._nav_index += 1
+        self._nav_from_history = True
+        try:
+            self.sidebar.select_tab(self._nav_history[self._nav_index])
+        finally:
+            self._nav_from_history = False
+        self._update_nav_buttons()
+
     def _navigate(self, key: str) -> None:
         self.sidebar.select_tab(key)
 
     def _on_nav(self, key: str) -> None:
         if key in self.views:
+            if not self._nav_from_history:
+                if self._nav_history[self._nav_index] != key:
+                    self._nav_history = self._nav_history[: self._nav_index + 1]
+                    self._nav_history.append(key)
+                    if len(self._nav_history) > 40:
+                        self._nav_history = self._nav_history[-40:]
+                    self._nav_index = len(self._nav_history) - 1
+                self._update_nav_buttons()
             w = self.views[key]
             if hasattr(w, "refresh"):
                 w.refresh()  # type: ignore[attr-defined]

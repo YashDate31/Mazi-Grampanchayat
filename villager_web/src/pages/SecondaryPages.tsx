@@ -56,22 +56,32 @@ export const CertificatesPage: React.FC<{
       return;
     }
     setSubmitting(true);
-    const item = await createCertificateRequest({
-      applicant_name: name.trim(),
-      applicant_phone: phone.trim(),
-      ward,
-      certificate_type: certType,
-      docs: requiredDocs,
-      uploaded_docs: uploadedDocs,
-    });
-    setSubmitting(false);
-    setUploadedDocs([]);
-    onCertificateCreated(item);
-    setSubmittedMsg(
-      lang === 'mr'
-        ? `अर्ज ${item.application_no} आणि ${uploadedDocs.length} कागदपत्रे यशस्वीपणे पाठवली!`
-        : `Application ${item.application_no} submitted with ${uploadedDocs.length} doc(s)!`
-    );
+    try {
+      const docCount = uploadedDocs.length;
+      const item = await createCertificateRequest({
+        applicant_name: name.trim(),
+        applicant_phone: phone.trim(),
+        ward,
+        certificate_type: certType,
+        docs: requiredDocs,
+        uploaded_docs: uploadedDocs,
+      });
+      setUploadedDocs([]);
+      onCertificateCreated(item);
+      setSubmittedMsg(
+        lang === 'mr'
+          ? `अर्ज ${item.application_no} आणि ${docCount} कागदपत्रे यशस्वीपणे पाठवली!`
+          : `Application ${item.application_no} submitted with ${docCount} doc(s)!`
+      );
+    } catch {
+      setErrorMsg(
+        lang === 'mr'
+          ? 'अर्ज पाठवताना त्रुटी आली. कृपया पुन्हा प्रयत्न करा.'
+          : 'Failed to submit application. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const filteredCerts = useMemo(() => {
@@ -236,6 +246,11 @@ export const CertificatesPage: React.FC<{
             )}
           </div>
         ))}
+        {filteredCerts.length === 0 && (
+          <div className="bg-surface-container border border-outline rounded-lg p-5 text-center text-[13px] text-muted">
+            {lang === 'mr' ? 'कोणताही दाखला अर्ज आढळला नाही.' : 'No certificate applications found.'}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -422,7 +437,12 @@ export const WorksFinancePage: React.FC<{
       )}
 
       {selectedWork && (
-        <div className="fixed inset-0 z-50 flex justify-center items-end bg-black/40">
+        <div
+          className="fixed inset-0 z-50 flex justify-center items-end bg-black/40"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedWork(null);
+          }}
+        >
           <div className="w-full max-w-[430px] bg-surface-container rounded-t-xl p-4 space-y-3">
             <div className="flex items-start justify-between">
               <div>
@@ -431,7 +451,7 @@ export const WorksFinancePage: React.FC<{
                   {lang === 'mr' ? selectedWork.title_mr : selectedWork.title_en}
                 </h3>
               </div>
-              <button type="button" onClick={() => setSelectedWork(null)} className="w-8 h-8 rounded-full bg-surface flex items-center justify-center">
+              <button type="button" aria-label={t('close')} onClick={() => setSelectedWork(null)} className="w-8 h-8 rounded-full bg-surface flex items-center justify-center">
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
             </div>

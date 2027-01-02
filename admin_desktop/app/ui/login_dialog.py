@@ -53,7 +53,7 @@ class LoginDialog(QDialog):
         demo_lay.setContentsMargins(16, 14, 16, 14)
         demo_lay.setSpacing(10)
 
-        demo_hdr = QLabel("⚡ Instant Offline Demo Mode (₹0 • No Credentials Needed)")
+        demo_hdr = QLabel("Local Office Sign-In (Offline Mode)")
         demo_hdr.setStyleSheet("font-size: 13px; font-weight: 700; color: #15803D;")
         self.role_combo = QComboBox()
         for label in DEMO_USERS:
@@ -65,7 +65,7 @@ class LoginDialog(QDialog):
         self.pin_lbl = QLabel("🔒 Office Security PIN:")
         self.pin_lbl.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #334155;")
 
-        demo_btn = QPushButton("Enter Offline Demo Mode →")
+        demo_btn = QPushButton("Sign In (Local Mode) →")
         demo_btn.setObjectName("PrimaryBtn")
         demo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         demo_btn.clicked.connect(self._enter_demo)

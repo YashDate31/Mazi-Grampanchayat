@@ -615,14 +615,17 @@ class DocSigningView(QWidget):
                 signature_hash=sig_hash,
             )
             hdr = f"ग्रामपंचायत {village.get('village_name_mr', 'अवसरी खुर्द')}"
-            self.sms_service._dispatch(
+            sms_res = self.sms_service._dispatch(
                 doc_req["citizen_phone"],
                 f"【{hdr}】\nदस्तऐवज ई-स्वाक्षरी पूर्ण!\nसंदर्भ क्र.: {doc_req['request_no']}\nपोर्टलवरून स्वाक्षरी केलेले दस्तऐवज डाउनलोड करा.",
                 "doc_signed",
                 "document_sign_requests",
                 doc_req["id"],
             )
-            self.notify_cb(f"{doc_req['request_no']} signed & delivered to villager!", "success")
+            if sms_res.success:
+                self.notify_cb(f"{doc_req['request_no']} signed & SMS sent ({sms_res.adapter_name})!", "success")
+            else:
+                self.notify_cb(f"{doc_req['request_no']} signed, but SMS failed ({sms_res.adapter_name}): {sms_res.detail}", "warning")
         else:
             self.repo.complete_sign_request(
                 doc_req["id"],

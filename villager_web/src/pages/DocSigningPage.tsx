@@ -53,6 +53,12 @@ export const DocSigningPage: React.FC<DocSigningPageProps> = ({ requests, onCrea
           ? `दस्तऐवज ${created.request_no} डिजिटल स्वाक्षरीसाठी पाठवला गेला!`
           : `Request ${created.request_no} sent for digital signature!`
       );
+    } catch {
+      setErr(
+        lang === 'mr'
+          ? 'विनंती पाठवताना त्रुटी आली. कृपया पुन्हा प्रयत्न करा.'
+          : 'Failed to send E-Sign request. Please try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -113,6 +119,7 @@ export const DocSigningPage: React.FC<DocSigningPageProps> = ({ requests, onCrea
               const res = await readAndCompressAttachment(f, lang);
               if (res.error) {
                 setErr(res.error);
+                e.target.value = '';
                 return;
               }
               setFileName(f.name);
@@ -204,6 +211,11 @@ export const DocSigningPage: React.FC<DocSigningPageProps> = ({ requests, onCrea
             )}
           </div>
         ))}
+        {requests.length === 0 && (
+          <div className="bg-surface-container border border-outline rounded-xl p-5 text-center text-[13px] text-muted">
+            {lang === 'mr' ? 'अद्याप कोणतीही ई-स्वाक्षरी विनंती नाही.' : 'No E-Sign requests submitted yet.'}
+          </div>
+        )}
       </div>
     </div>
   );

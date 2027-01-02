@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import type { Complaint } from '../types/database';
 import { StatusPill } from './StatusPill';
 
 interface ComplaintDetailModalProps {
   complaint: Complaint | null;
+  helplinePhone?: string;
   onClose: () => void;
   onSubmitFeedback: (complaintId: string, rating: number, feedback: string) => Promise<void> | void;
   onVerifyResolution?: (complaintId: string, confirmed: boolean, note?: string) => Promise<void> | void;
@@ -12,6 +13,7 @@ interface ComplaintDetailModalProps {
 
 export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
   complaint,
+  helplinePhone = '+912133224100',
   onClose,
   onSubmitFeedback,
   onVerifyResolution,
@@ -20,6 +22,23 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
   const [rating, setRating] = useState(5);
   const [feedback, setFeedback] = useState('');
   const [feedbackSaved, setFeedbackSaved] = useState(false);
+  const [actionError, setActionError] = useState('');
+
+  useEffect(() => {
+    setRating(complaint?.citizen_rating || 5);
+    setFeedback('');
+    setFeedbackSaved(false);
+    setActionError('');
+  }, [complaint?.id, complaint?.citizen_rating]);
+
+  useEffect(() => {
+    if (!complaint) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [complaint, onClose]);
 
   if (!complaint) return null;
 
@@ -61,11 +80,16 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-center items-end bg-black/40">
+    <div
+      className="fixed inset-0 z-50 flex justify-center items-end bg-black/40"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="w-full max-w-[430px] bg-surface rounded-t-xl max-h-[90vh] flex flex-col overflow-hidden">
         <div className="px-4 py-3 bg-surface-container border-b border-outline flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} className="text-on-surface">
+            <button type="button" onClick={onClose} aria-label={t('back')} className="text-on-surface">
               <span className="material-symbols-outlined text-[22px]">arrow_back</span>
             </button>
             <h2 className="text-[16px] font-bold text-on-surface">{t('complaintDetail')}</h2>
@@ -184,7 +208,7 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
               <div className="text-[13.5px] font-bold text-on-surface">{complaint.assigned_department}</div>
             </div>
             <a
-              href="tel:+912133224100"
+              href={`tel:${helplinePhone}`}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-primary-container text-primary text-[12px] font-semibold"
             >
               <span className="material-symbols-outlined text-[16px]">call</span>
@@ -223,15 +247,21 @@ export const ComplaintDetailModal: React.FC<ComplaintDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      void Promise.resolve(onSubmitFeedback(complaint.id, rating, feedback)).then(() =>
-                        setFeedbackSaved(true)
-                      );
+                      setActionError('');
+                      void Promise.resolve(onSubmitFeedback(complaint.id, rating, feedback))
+                        .then(() => setFeedbackSaved(true))
+                        .catch(() =>
+                          setActionError(
+                            lang === 'mr' ? 'अभिप्राय जतन करता आला नाही.' : 'Could not save feedback. Please try again.'
+                          )
+                        );
                     }}
                     className="px-3 py-1.5 rounded-md bg-primary text-on-primary text-[12px] font-semibold"
                   >
                     {t('submit')}
                   </button>
                 </div>
+                {actionError && <div className="text-[12px] font-semibold text-error">{actionError}</div>}
               </>
             )}
           </div>

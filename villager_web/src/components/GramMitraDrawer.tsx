@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
-import { askGramMitra, isGroqEnabled } from '../services/aiService';
+import { askGramMitra } from '../services/aiService';
 import type { VillageSnapshot } from '../services/dataService';
 import { isVoiceInputSupported, speakText, startVoiceInput } from '../services/voiceService';
 
@@ -143,12 +143,21 @@ export const GramMitraDrawer: React.FC<GramMitraDrawerProps> = ({ open, onClose,
     }
   }, [messages, loading, open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const welcomeText =
     lang === 'mr'
-      ? 'नमस्कार! मी ग्राम मित्र AI आहे. तक्रार क्रमांक (उदा. 0487), सरकारी योजना, पाणीपुरवठा सूचना किंवा गावातील विकासकामांबद्दल विचारा.'
-      : 'Namaskar! I am Gram Mitra AI. Ask me about complaint ticket status (e.g. 0487), welfare schemes, water notices, or village works.';
+      ? 'नमस्कार! मी ग्राम मित्र सहाय्यक आहे. तक्रार क्रमांक (उदा. 0487), सरकारी योजना, पाणीपुरवठा सूचना किंवा गावातील विकासकामांबद्दल विचारा.'
+      : 'Namaskar! I am Gram Mitra, your village helpdesk assistant. Ask about complaint status (e.g. 0487), welfare schemes, water notices, or village works.';
   const displayedMessages = messages.length ? messages : [{ role: 'bot' as const, text: welcomeText }];
 
   const sendQuery = async (text: string) => {
@@ -158,9 +167,23 @@ export const GramMitraDrawer: React.FC<GramMitraDrawerProps> = ({ open, onClose,
     const nextHistory = [...messages, { role: 'user' as const, text: q }];
     setMessages(nextHistory);
     setLoading(true);
-    const reply = await askGramMitra(q, lang, snapshot, messages);
-    setMessages((prev) => [...prev, { role: 'bot', text: reply }]);
-    setLoading(false);
+    try {
+      const reply = await askGramMitra(q, lang, snapshot, messages);
+      setMessages((prev) => [...prev, { role: 'bot', text: reply }]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'bot',
+          text:
+            lang === 'mr'
+              ? 'क्षमस्व, सध्या उत्तर मिळवता आले नाही. कृपया पुन्हा प्रयत्न करा.'
+              : 'Sorry, I could not fetch a response right now. Please try again.',
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const quickChips =
@@ -169,23 +192,22 @@ export const GramMitraDrawer: React.FC<GramMitraDrawerProps> = ({ open, onClose,
       : ['Status of 0487', 'Water notices', 'Farmer schemes', 'Village budget'];
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-center items-end bg-black/40">
+    <div
+      className="fixed inset-0 z-50 flex justify-center items-end bg-black/40"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="w-full max-w-[430px] bg-surface-container rounded-t-xl border-t border-outline flex flex-col max-h-[82vh] shadow-xl">
         <div className="px-4 py-3 border-b border-outline flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="w-8 h-8 rounded-full bg-primary-container text-primary flex items-center justify-center">
-              <span className="material-symbols-outlined ms-filled text-[18px]">auto_awesome</span>
+              <span className="material-symbols-outlined ms-filled text-[18px]">support_agent</span>
             </span>
             <div>
               <div className="text-[15px] font-bold text-on-surface">{t('gramMitra')}</div>
               <div className="text-[11px] text-muted">
-                {isGroqEnabled()
-                  ? lang === 'mr'
-                    ? '⚡ Groq AI Live • मराठी व English सहाय्यक'
-                    : '⚡ Groq AI Live • Marathi & English Assistant'
-                  : lang === 'mr'
-                  ? 'मराठी व English सहाय्यक'
-                  : 'Marathi & English Assistant'}
+                {lang === 'mr' ? 'ग्रामपंचायत मराठी व English सहाय्यक' : 'Village Helpdesk • Marathi & English'}
               </div>
             </div>
           </div>
